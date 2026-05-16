@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import { poiskinoConfig } from '../config/poiskino.config';
 import { MovieSearchCriteria } from './types/movie-search-criteria.type';
@@ -23,6 +23,8 @@ export interface ExternalMovie {
 
 @Injectable()
 export class PoiskinoClient {
+  private readonly logger = new Logger(PoiskinoClient.name);
+
   constructor(
     @Inject(poiskinoConfig.KEY)
     private readonly config: ConfigType<typeof poiskinoConfig>,
@@ -33,11 +35,25 @@ export class PoiskinoClient {
       return [];
     }
 
-    const url = new URL('/movie', this.config.baseUrl);
-    url.searchParams.set('limit', '20');
+    const url = new URL('/v1.5/movie', this.config.baseUrl);
+    url.searchParams.set('limit', '10');
+    url.searchParams.append('selectFields', 'id');
+    url.searchParams.append('selectFields', 'name');
+    url.searchParams.append('selectFields', 'enName');
+    url.searchParams.append('selectFields', 'alternativeName');
+    url.searchParams.append('selectFields', 'description');
+    url.searchParams.append('selectFields', 'poster');
+    url.searchParams.append('selectFields', 'rating');
+    url.searchParams.append('selectFields', 'year');
+    url.searchParams.append('selectFields', 'movieLength');
+    url.searchParams.append('selectFields', 'genres');
+    url.searchParams.append('notNullFields', 'id');
+    url.searchParams.append('notNullFields', 'name');
 
     if (criteria.genres.length > 0) {
-      url.searchParams.set('genres', criteria.genres.join(','));
+      for (const genre of criteria.genres) {
+        url.searchParams.append('genres.name', genre);
+      }
     }
     if (criteria.minRating !== undefined) {
       url.searchParams.set('rating.kp', `${criteria.minRating}-10`);
@@ -59,10 +75,27 @@ export class PoiskinoClient {
     });
 
     if (!response.ok) {
+      this.logger.warn({
+        message: 'Poiskino request failed',
+        status: response.status,
+        url: url.toString(),
+      });
       return [];
     }
 
-    const payload = (await response.json()) as { docs?: ExternalMovie[] } | ExternalMovie[];
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('application/json')) {
+      this.logger.warn({
+        message: 'Poiskino returned non-JSON response',
+        contentType,
+        url: url.toString(),
+      });
+      return [];
+    }
+
+    const payload = (await response.json()) as
+      | { docs?: ExternalMovie[] }
+      | ExternalMovie[];
     return Array.isArray(payload) ? payload : payload.docs ?? [];
   }
 }

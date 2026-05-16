@@ -38,6 +38,24 @@ Start the backend in watch mode:
 npm run start:dev
 ```
 
+Start the full local stack with Docker:
+
+```bash
+npm run docker:up
+```
+
+Stop Docker services:
+
+```bash
+npm run docker:down
+```
+
+Follow backend logs:
+
+```bash
+npm run docker:logs
+```
+
 Run checks:
 
 ```bash
@@ -73,6 +91,65 @@ Default local URL:
 
 ```text
 http://localhost:3000/api/v1
+```
+
+## Docker Development
+
+The repository includes `Dockerfile` and `docker-compose.yml` for local development.
+
+Run:
+
+```bash
+npm run docker:up
+```
+
+This starts:
+
+- `postgres`: PostgreSQL 16 on host port `5432`
+- `backend`: NestJS API on host port `3000`
+
+The backend container waits for PostgreSQL healthcheck, runs:
+
+```bash
+npx prisma db push
+```
+
+and then starts:
+
+```bash
+npm run start:dev
+```
+
+This is intentionally dev-friendly because this repository may not have committed Prisma migration files yet. For production-like deployment, prefer committed migrations and `prisma migrate deploy`.
+
+Docker database URL used inside the backend container:
+
+```text
+postgresql://postgres:postgres@postgres:5432/movie_match?schema=public
+```
+
+Host database URL for local tools:
+
+```text
+postgresql://postgres:postgres@localhost:5432/movie_match?schema=public
+```
+
+Open a PostgreSQL shell inside the Docker database:
+
+```bash
+docker exec -it movie-match-postgres psql -U postgres -d movie_match
+```
+
+List databases:
+
+```bash
+docker exec -it movie-match-postgres psql -U postgres -c "\\l"
+```
+
+Open Prisma Studio against the Docker database from the host:
+
+```bash
+npm run prisma:studio
 ```
 
 ## Architecture Rules
