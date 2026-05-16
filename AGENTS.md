@@ -1,0 +1,205 @@
+# Movie Match Backend Agent Guide
+
+## Project Overview
+
+This repository contains the NestJS backend for Movie Match, an MVP app where two anonymous participants join a shared room, set movie preferences, swipe movies, and receive matches when both participants like the same movie.
+
+Core stack:
+
+- NestJS
+- Socket.io
+- Prisma
+- PostgreSQL
+- Poiskino API integration
+
+## Common Commands
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Generate Prisma Client:
+
+```bash
+npm run prisma:generate
+```
+
+Run database migrations:
+
+```bash
+npm run prisma:migrate
+```
+
+Start the backend in watch mode:
+
+```bash
+npm run start:dev
+```
+
+Run checks:
+
+```bash
+npm run lint
+npm run build
+npm test
+npm run test:e2e
+```
+
+Validate Prisma schema without requiring a local `.env`:
+
+```bash
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/movie_match npx prisma validate
+```
+
+## Environment
+
+Copy `.env.example` to `.env` before local development.
+
+Required variables:
+
+- `DATABASE_URL`
+- `POISKINO_API_BASE_URL`
+- `POISKINO_API_KEY`
+
+Default API base path:
+
+```text
+/api/v1
+```
+
+Default local URL:
+
+```text
+http://localhost:3000/api/v1
+```
+
+## Architecture Rules
+
+Follow feature-module organization. Do not create global `controllers/`, `services/`, or `repositories/` folders for domain code.
+
+Current feature modules:
+
+- `sessions`: room creation, invite code/link, joining, final movie selection
+- `participants`: anonymous participants and token validation
+- `preferences`: MVP movie filters
+- `movies`: Poiskino API client, movie normalization, PostgreSQL cache
+- `swipes`: like/dislike actions
+- `matches`: match detection and listing
+- `realtime`: Socket.io gateway and event listeners
+- `prisma`: Prisma service/module
+- `common`: shared guards, filters, decorators, logging, and types
+
+Keep controllers thin. Controllers should validate/route requests and delegate business logic to services.
+
+Keep Prisma calls inside repositories. Services should express business rules and coordinate repositories/events.
+
+Prefer constructor injection. Do not use service locator patterns or direct `new Service()` calls.
+
+Use `@nestjs/event-emitter` for cross-module reactions such as:
+
+- `session.updated`
+- `swipe.created`
+- `match.created`
+- `final.selected`
+
+The realtime gateway should react to domain events instead of being called directly by business services.
+
+## Authentication Model
+
+MVP uses anonymous participants, not user accounts.
+
+HTTP requests requiring a participant identity accept either:
+
+```text
+Authorization: Bearer <participantToken>
+```
+
+or:
+
+```text
+x-participant-token: <participantToken>
+```
+
+Socket.io clients connect to namespace:
+
+```text
+/sessions
+```
+
+and should pass:
+
+```json
+{
+  "participantToken": "..."
+}
+```
+
+Only `tokenHash` is stored in the database. Never persist or log raw participant tokens.
+
+## Public REST Flow
+
+Create a room:
+
+```text
+POST /api/v1/sessions
+```
+
+Join a room:
+
+```text
+POST /api/v1/sessions/:inviteCode/join
+```
+
+Update preferences:
+
+```text
+PATCH /api/v1/sessions/:sessionId/preferences
+```
+
+Get next movie:
+
+```text
+GET /api/v1/sessions/:sessionId/movies/next
+```
+
+Create swipe:
+
+```text
+POST /api/v1/sessions/:sessionId/swipes
+```
+
+List matches:
+
+```text
+GET /api/v1/sessions/:sessionId/matches
+```
+
+## Testing Notes
+
+Unit tests should mock repositories and external clients.
+
+E2E tests may need permission to open a temporary local port when run inside sandboxed environments.
+
+Do not require a real Poiskino API key for unit tests. Mock `PoiskinoClient` instead.
+
+Do not require a real PostgreSQL database for narrow service tests. Use repository mocks unless the test is explicitly an integration test.
+
+## Postman
+
+The Postman collection is available at:
+
+```text
+postman/MovieMatch.postman_collection.json
+```
+
+Import it into Postman and run the requests in order.
+
+## Code Style
+
+- Keep files ASCII unless the existing file intentionally uses another charset.
+- Use DTOs with `class-validator` for inbound API payloads.
+- Return response shapes intentionally; do not leak Prisma internals from new endpoints.
+- Keep module exports minimal. Export only providers that another module actually needs.
+- Avoid circular module dependencies. If two modules need to react to each other, prefer events.
