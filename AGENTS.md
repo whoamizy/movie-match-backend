@@ -90,7 +90,7 @@ Default API base path:
 Default local URL:
 
 ```text
-http://localhost:3000/api/v1
+http://localhost:4000/api/v1
 ```
 
 ## Docker Development
@@ -106,7 +106,7 @@ npm run docker:up
 This starts:
 
 - `postgres`: PostgreSQL 16 on host port `5432`
-- `backend`: NestJS API on host port `3000`
+- `backend`: NestJS API on host port from `.env` `PORT`, default `4000`
 
 The backend container waits for PostgreSQL healthcheck, runs:
 
@@ -150,6 +150,19 @@ Open Prisma Studio against the Docker database from the host:
 
 ```bash
 npm run prisma:studio
+```
+
+If `.env` `PORT` changes, recreate the backend container:
+
+```bash
+npm run docker:down
+npm run docker:up
+```
+
+The compose file maps the same port on host and inside the backend container, for example `PORT=4000` exposes:
+
+```text
+http://localhost:4000/api/v1
 ```
 
 ## Architecture Rules
