@@ -1,0 +1,122 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SessionStatus {
+  WAITING
+  READY
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum SwipeDecision {
+  LIKE
+  DISLIKE
+}
+
+model Session {
+  id            String               @id @default(uuid())
+  inviteCode    String               @unique
+  status        SessionStatus        @default(WAITING)
+  finalMovieId  String?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  participants  Participant[]
+  preferences   SessionPreference[]
+  swipes        Swipe[]
+  matches       Match[]
+  finalMovie    Movie?               @relation("FinalMovie", fields: [finalMovieId], references: [id])
+
+  @@index([status])
+}
+
+model Participant {
+  id         String    @id @default(uuid())
+  sessionId  String
+  tokenHash  String    @unique
+  nickname   String?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  session     Session              @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  preferences SessionPreference?
+  swipes      Swipe[]
+
+  @@index([sessionId])
+}
+
+model SessionPreference {
+  id                 String       @id @default(uuid())
+  sessionId          String
+  participantId      String       @unique
+  genres             String[]
+  minRating          Float?
+  releaseYearFrom    Int?
+  releaseYearTo      Int?
+  maxDurationMinutes Int?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  session     Session     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+}
+
+model Movie {
+  id              String   @id @default(uuid())
+  poiskinoId      String   @unique
+  title           String
+  originalTitle   String?
+  description     String?
+  posterUrl       String?
+  rating          Float?
+  releaseYear     Int?
+  durationMinutes Int?
+  genres          String[]
+  payload         Json?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  swipes        Swipe[]
+  matches       Match[]
+  finalSessions Session[] @relation("FinalMovie")
+
+  @@index([rating])
+  @@index([releaseYear])
+}
+
+model Swipe {
+  id            String        @id @default(uuid())
+  sessionId     String
+  participantId String
+  movieId       String
+  decision      SwipeDecision
+  createdAt     DateTime      @default(now())
+
+  session     Session     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  movie       Movie       @relation(fields: [movieId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, participantId, movieId])
+  @@index([sessionId, movieId, decision])
+}
+
+model Match {
+  id        String   @id @default(uuid())
+  sessionId String
+  movieId   String
+  createdAt DateTime @default(now())
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  movie   Movie   @relation(fields: [movieId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, movieId])
+  @@index([sessionId])
+}

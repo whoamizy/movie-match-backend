@@ -1,0 +1,60 @@
+import { MoviesRepository } from './movies.repository';
+import { MoviesService } from './movies.service';
+import { PoiskinoClient } from './poiskino.client';
+import { PreferencesRepository } from '../preferences/preferences.repository';
+import { SessionsService } from '../sessions/sessions.service';
+
+describe('MoviesService', () => {
+  it('returns next cached movie for participant', async () => {
+    const movie = {
+      id: 'movie-1',
+      poiskinoId: 'pk-1',
+      title: 'Arrival',
+      originalTitle: 'Arrival',
+      description: null,
+      posterUrl: null,
+      rating: 7.9,
+      releaseYear: 2016,
+      durationMinutes: 116,
+      genres: ['sci-fi'],
+      payload: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const moviesRepository = {
+      findNextForParticipant: jest.fn().mockResolvedValue(movie),
+    } as unknown as jest.Mocked<MoviesRepository>;
+    const preferencesRepository = {
+      findBySession: jest.fn().mockResolvedValue([
+        {
+          genres: ['sci-fi'],
+          minRating: 7,
+          releaseYearFrom: 2000,
+          releaseYearTo: null,
+          maxDurationMinutes: null,
+        },
+      ]),
+    } as unknown as jest.Mocked<PreferencesRepository>;
+    const poiskinoClient = {
+      searchMovies: jest.fn(),
+    } as unknown as jest.Mocked<PoiskinoClient>;
+    const sessionsService = {
+      ensureParticipantInSession: jest.fn(),
+    } as unknown as jest.Mocked<SessionsService>;
+    const service = new MoviesService(
+      moviesRepository,
+      preferencesRepository,
+      poiskinoClient,
+      sessionsService,
+    );
+
+    const result = await service.getNextMovie('session-1', {
+      id: 'participant-1',
+      sessionId: 'session-1',
+      nickname: null,
+    });
+
+    expect(result?.title).toBe('Arrival');
+    expect(poiskinoClient.searchMovies.mock.calls).toHaveLength(0);
+  });
+});

@@ -1,0 +1,125 @@
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { EventEmitterModule } from '@nestjs/event-emitter';
+import { Test } from '@nestjs/testing';
+import { Server } from 'node:http';
+import request from 'supertest';
+import { SessionStatus } from '@prisma/client';
+import { appConfig } from '../src/config/app.config';
+import { ParticipantsModule } from '../src/participants/participants.module';
+import { PrismaModule } from '../src/prisma/prisma.module';
+import { PrismaService } from '../src/prisma/prisma.service';
+import { SessionsModule } from '../src/sessions/sessions.module';
+
+describe('sessions REST contract', () => {
+  let app: INestApplication;
+  const sessions = new Map<string, any>();
+  const participants: any[] = [];
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({
+          isGlobal: true,
+          load: [appConfig],
+        }),
+        EventEmitterModule.forRoot(),
+        PrismaModule,
+        ParticipantsModule,
+        SessionsModule,
+      ],
+    })
+      .overrideProvider(PrismaService)
+      .useValue({
+        session: {
+          create: jest.fn(({ data }: { data: { inviteCode: string } }) => {
+            const session = {
+              id: `session-${sessions.size + 1}`,
+              inviteCode: data.inviteCode,
+              status: SessionStatus.WAITING,
+              finalMovieId: null,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            };
+            sessions.set(session.id, session);
+            return Promise.resolve(session);
+          }),
+          findUnique: jest.fn(
+            ({ where }: { where: { id?: string; inviteCode?: string } }) => {
+              if (where.id) {
+                return Promise.resolve(sessions.get(where.id) ?? null);
+              }
+
+              return Promise.resolve(
+                [...sessions.values()].find(
+                  (session) => session.inviteCode === where.inviteCode,
+                ) ?? null,
+              );
+            },
+          ),
+          update: jest.fn(({ where, data }: { where: { id: string }; data: any }) => {
+            const session = sessions.get(where.id);
+            const updated = { ...session, ...data, updatedAt: new Date() };
+            sessions.set(where.id, updated);
+            return Promise.resolve(updated);
+          }),
+        },
+        participant: {
+          create: jest.fn(({ data }: { data: any }) => {
+            const participant = {
+              id: `participant-${participants.length + 1}`,
+              sessionId: data.sessionId,
+              tokenHash: data.tokenHash,
+              nickname: data.nickname ?? null,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            };
+            participants.push(participant);
+            return Promise.resolve(participant);
+          }),
+          count: jest.fn(({ where }: { where: { sessionId: string } }) =>
+            Promise.resolve(
+              participants.filter(
+                (participant) => participant.sessionId === where.sessionId,
+              ).length,
+            ),
+          ),
+        },
+      })
+      .compile();
+
+    app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+      }),
+    );
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('creates a room and lets the second participant join it', async () => {
+    const httpServer = app.getHttpServer() as Server;
+    const createResponse = await request(httpServer)
+      .post('/api/v1/sessions')
+      .send({ nickname: 'Sam' })
+      .expect(201);
+
+    expect(createResponse.body.sessionId).toBe('session-1');
+    expect(createResponse.body.participantToken).toEqual(expect.any(String));
+
+    const joinResponse = await request(httpServer)
+      .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
+      .send({ nickname: 'Alex' })
+      .expect(201);
+
+    expect(joinResponse.body.sessionId).toBe('session-1');
+    expect(joinResponse.body.status).toBe(SessionStatus.READY);
+  });
+});
