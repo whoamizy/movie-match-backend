@@ -77,6 +77,13 @@ describe('sessions REST contract', () => {
             participants.push(participant);
             return Promise.resolve(participant);
           }),
+          findUnique: jest.fn(({ where }: { where: { tokenHash: string } }) =>
+            Promise.resolve(
+              participants.find(
+                (participant) => participant.tokenHash === where.tokenHash,
+              ) ?? null,
+            ),
+          ),
           count: jest.fn(({ where }: { where: { sessionId: string } }) =>
             Promise.resolve(
               participants.filter(
@@ -112,7 +119,13 @@ describe('sessions REST contract', () => {
       .expect(201);
 
     expect(createResponse.body.sessionId).toBe('session-1');
-    expect(createResponse.body.participantToken).toEqual(expect.any(String));
+    expect(createResponse.body.participantToken).toBeUndefined();
+    expect(createResponse.headers['set-cookie']).toEqual(
+      expect.arrayContaining([expect.stringContaining('participantToken=')]),
+    );
+    expect(createResponse.headers['set-cookie']).toEqual(
+      expect.arrayContaining([expect.stringContaining('HttpOnly')]),
+    );
 
     const joinResponse = await request(httpServer)
       .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
@@ -121,5 +134,46 @@ describe('sessions REST contract', () => {
 
     expect(joinResponse.body.sessionId).toBe('session-1');
     expect(joinResponse.body.status).toBe(SessionStatus.READY);
+    expect(joinResponse.body.participantToken).toBeUndefined();
+    expect(joinResponse.headers['set-cookie']).toEqual(
+      expect.arrayContaining([expect.stringContaining('participantToken=')]),
+    );
+  });
+
+  it('restores the current session from participant cookie', async () => {
+    const httpServer = app.getHttpServer() as Server;
+    const createResponse = await request(httpServer)
+      .post('/api/v1/sessions')
+      .send({ nickname: 'Chris' })
+      .expect(201);
+    const setCookieHeader: unknown = createResponse.headers['set-cookie'];
+    const participantCookie = Array.isArray(setCookieHeader)
+      ? setCookieHeader[0]
+      : setCookieHeader;
+    if (typeof participantCookie !== 'string') {
+      throw new Error('Expected participant cookie to be set');
+    }
+
+    const currentResponse = await request(httpServer)
+      .get('/api/v1/sessions/current')
+      .set('Cookie', participantCookie)
+      .expect(200);
+
+    expect(currentResponse.body).toEqual({
+      sessionId: createResponse.body.sessionId,
+      inviteCode: createResponse.body.inviteCode,
+      inviteLink: createResponse.body.inviteLink,
+      status: SessionStatus.WAITING,
+      participant: {
+        id: 'participant-3',
+        nickname: 'Chris',
+      },
+    });
+  });
+
+  it('rejects current session requests without participant token', async () => {
+    const httpServer = app.getHttpServer() as Server;
+
+    await request(httpServer).get('/api/v1/sessions/current').expect(401);
   });
 });
