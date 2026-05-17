@@ -7,11 +7,15 @@ import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { randomBytes } from 'node:crypto';
 import { SessionStatus } from '@prisma/client';
+import { ParticipantContext } from '../common/types/participant-context.type';
 import { ParticipantsRepository } from '../participants/participants.repository';
 import { ParticipantsService } from '../participants/participants.service';
 import { CreateSessionDto } from './dto/create-session.dto';
 import { JoinSessionDto } from './dto/join-session.dto';
-import { SessionResponse } from './dto/session-response.dto';
+import {
+  AuthenticatedSessionResponse,
+  SessionResponse,
+} from './dto/session-response.dto';
 import {
   FINAL_SELECTED_EVENT,
   FinalSelectedEvent,
@@ -32,7 +36,7 @@ export class SessionsService {
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
-  async create(dto: CreateSessionDto): Promise<SessionResponse> {
+  async create(dto: CreateSessionDto): Promise<AuthenticatedSessionResponse> {
     const session = await this.sessionsRepository.create(
       await this.generateInviteCode(),
     );
@@ -40,19 +44,18 @@ export class SessionsService {
       await this.participantsService.createAnonymous(session.id, dto.nickname);
 
     return {
-      sessionId: session.id,
-      inviteCode: session.inviteCode,
-      inviteLink: this.buildInviteLink(session.inviteCode),
-      status: session.status,
-      participant: {
+      session: this.buildSessionResponse(session, {
         id: participant.id,
         nickname: participant.nickname,
-      },
+      }),
       participantToken: token,
     };
   }
 
-  async join(inviteCode: string, dto: JoinSessionDto): Promise<SessionResponse> {
+  async join(
+    inviteCode: string,
+    dto: JoinSessionDto,
+  ): Promise<AuthenticatedSessionResponse> {
     const session = await this.sessionsRepository.findByInviteCode(inviteCode);
 
     if (!session) {
@@ -81,15 +84,44 @@ export class SessionsService {
     }
 
     return {
-      sessionId: session.id,
-      inviteCode: session.inviteCode,
-      inviteLink: this.buildInviteLink(session.inviteCode),
-      status,
-      participant: {
-        id: participant.id,
-        nickname: participant.nickname,
-      },
+      session: this.buildSessionResponse(
+        {
+          ...session,
+          status,
+        },
+        {
+          id: participant.id,
+          nickname: participant.nickname,
+        },
+      ),
       participantToken: token,
+    };
+  }
+
+  async getCurrent(participant: ParticipantContext): Promise<SessionResponse> {
+    const session = await this.sessionsRepository.findById(participant.sessionId);
+    if (!session) {
+      throw new NotFoundException('Session not found');
+    }
+
+    return this.buildSessionResponse(session, participant);
+  }
+
+  async getState(
+    participant: ParticipantContext,
+  ): Promise<{ status: SessionStatus; participantsCount: number }> {
+    const session = await this.sessionsRepository.findById(participant.sessionId);
+    if (!session) {
+      throw new NotFoundException('Session not found');
+    }
+
+    const participantsCount = await this.participantsRepository.countBySession(
+      participant.sessionId,
+    );
+
+    return {
+      status: session.status,
+      participantsCount,
     };
   }
 
@@ -137,5 +169,21 @@ export class SessionsService {
       this.configService.get<string>('app.frontendOrigin') ??
       'http://localhost:3000';
     return `${frontendOrigin.replace(/\/$/, '')}/join/${inviteCode}`;
+  }
+
+  private buildSessionResponse(
+    session: { id: string; inviteCode: string; status: SessionStatus },
+    participant: { id: string; nickname: string | null },
+  ): SessionResponse {
+    return {
+      sessionId: session.id,
+      inviteCode: session.inviteCode,
+      inviteLink: this.buildInviteLink(session.inviteCode),
+      status: session.status,
+      participant: {
+        id: participant.id,
+        nickname: participant.nickname,
+      },
+    };
   }
 }

@@ -5,6 +5,10 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { ParticipantsService } from '../../participants/participants.service';
+import {
+  extractParticipantTokenFromHeaders,
+  TokenHeaders,
+} from '../auth/participant-token.extractor';
 
 @Injectable()
 export class ParticipantTokenGuard implements CanActivate {
@@ -12,10 +16,10 @@ export class ParticipantTokenGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<{
-      headers: Record<string, string | string[] | undefined>;
+      headers: TokenHeaders;
       participant?: unknown;
     }>();
-    const token = this.extractToken(request.headers);
+    const token = extractParticipantTokenFromHeaders(request.headers);
 
     if (!token) {
       throw new UnauthorizedException('Participant token is required');
@@ -24,21 +28,5 @@ export class ParticipantTokenGuard implements CanActivate {
     const participant = await this.participantsService.validateToken(token);
     request.participant = participant;
     return true;
-  }
-
-  private extractToken(
-    headers: Record<string, string | string[] | undefined>,
-  ): string | undefined {
-    const authorization = headers.authorization;
-    const rawAuthorization = Array.isArray(authorization)
-      ? authorization[0]
-      : authorization;
-
-    if (rawAuthorization?.startsWith('Bearer ')) {
-      return rawAuthorization.slice('Bearer '.length);
-    }
-
-    const headerToken = headers['x-participant-token'];
-    return Array.isArray(headerToken) ? headerToken[0] : headerToken;
   }
 }

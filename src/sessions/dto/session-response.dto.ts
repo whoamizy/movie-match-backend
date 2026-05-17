@@ -9,5 +9,9 @@ export interface SessionResponse {
   inviteLink: string;
   status: string;
   participant: SessionParticipantResponse;
+}
+
+export interface AuthenticatedSessionResponse {
+  session: SessionResponse;
   participantToken: string;
 }

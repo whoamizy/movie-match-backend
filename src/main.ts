@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { JsonLoggerService } from './common/logging/json-logger.service';
+import { ConfiguredSocketIoAdapter } from './realtime/configured-socket-io.adapter';
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule, {
@@ -18,6 +19,7 @@ async function bootstrap(): Promise<void> {
     origin: config.get<string>('app.frontendOrigin'),
     credentials: true,
   });
+  app.useWebSocketAdapter(new ConfiguredSocketIoAdapter(app, config));
   app.setGlobalPrefix(config.get<string>('app.apiPrefix') ?? 'api/v1');
   app.enableVersioning({ type: VersioningType.URI });
   app.useGlobalFilters(new AllExceptionsFilter(logger));

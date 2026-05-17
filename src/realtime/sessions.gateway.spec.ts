@@ -1,0 +1,110 @@
+import { SessionStatus } from '@prisma/client';
+import { Socket } from 'socket.io';
+import { MoviesService } from '../movies/movies.service';
+import { ParticipantsService } from '../participants/participants.service';
+import { PreferencesService } from '../preferences/preferences.service';
+import { ParticipantContext } from '../common/types/participant-context.type';
+import { SessionsService } from '../sessions/sessions.service';
+import { SwipesService } from '../swipes/swipes.service';
+import { SessionsGateway } from './sessions.gateway';
+
+type TestSocket = Socket & {
+  data: {
+    participant?: ParticipantContext;
+  };
+};
+
+type MockedSocket = TestSocket & {
+  disconnect: jest.Mock;
+  emit: jest.Mock;
+  join: jest.Mock;
+  to: jest.Mock;
+};
+
+describe('SessionsGateway', () => {
+  const participant: ParticipantContext = {
+    id: 'participant-1',
+    sessionId: 'session-1',
+    nickname: 'Sam',
+  };
+  const sessionState = {
+    status: SessionStatus.WAITING,
+    participantsCount: 1,
+  };
+
+  let participantsService: jest.Mocked<Pick<ParticipantsService, 'validateToken'>>;
+  let sessionsService: jest.Mocked<Pick<SessionsService, 'getState'>>;
+  let gateway: SessionsGateway;
+
+  beforeEach(() => {
+    participantsService = {
+      validateToken: jest.fn(),
+    };
+    sessionsService = {
+      getState: jest.fn(),
+    };
+    gateway = new SessionsGateway(
+      participantsService as unknown as ParticipantsService,
+      sessionsService as unknown as SessionsService,
+      {} as PreferencesService,
+      {} as MoviesService,
+      {} as SwipesService,
+    );
+  });
+
+  it('authenticates a socket from the participantToken cookie', async () => {
+    participantsService.validateToken.mockResolvedValue(participant);
+    sessionsService.getState.mockResolvedValue(sessionState);
+    const roomEmit = jest.fn();
+    const client = createSocket({
+      cookie: 'theme=dark; participantToken=cookie-token; locale=en',
+      roomEmit,
+    });
+
+    await gateway.handleConnection(client);
+
+    expect(participantsService.validateToken).toHaveBeenCalledWith(
+      'cookie-token',
+    );
+    expect(client.data.participant).toEqual(participant);
+    expect(client.join).toHaveBeenCalledWith('session-1');
+    expect(client.emit).toHaveBeenCalledWith('session:joined', participant);
+    expect(client.emit).toHaveBeenCalledWith('session:state', sessionState);
+    expect(client.to).toHaveBeenCalledWith('session-1');
+    expect(roomEmit).toHaveBeenCalledWith('participant:joined', {
+      participantId: 'participant-1',
+    });
+    expect(client.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('disconnects sockets without any participant token', async () => {
+    const client = createSocket();
+
+    await gateway.handleConnection(client);
+
+    expect(participantsService.validateToken).not.toHaveBeenCalled();
+    expect(client.disconnect).toHaveBeenCalledWith(true);
+    expect(client.join).not.toHaveBeenCalled();
+  });
+
+  function createSocket(options?: {
+    cookie?: string;
+    roomEmit?: jest.Mock;
+  }): MockedSocket {
+    return {
+      data: {},
+      handshake: {
+        auth: {},
+        headers: {
+          cookie: options?.cookie,
+        },
+      },
+      disconnect: jest.fn(),
+      emit: jest.fn(),
+      join: jest.fn().mockResolvedValue(undefined),
+      to: jest.fn().mockReturnValue({
+        emit: options?.roomEmit ?? jest.fn(),
+      }),
+    } as unknown as MockedSocket;
+  }
+});

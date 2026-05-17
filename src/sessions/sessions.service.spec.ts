@@ -1,5 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { NotFoundException } from '@nestjs/common';
 import { SessionStatus } from '@prisma/client';
 import { ParticipantsRepository } from '../participants/participants.repository';
 import { ParticipantsService } from '../participants/participants.service';
@@ -65,9 +66,10 @@ describe('SessionsService', () => {
 
     const result = await service.create({});
 
-    expect(result.sessionId).toBe('session-1');
+    expect(result.session.sessionId).toBe('session-1');
     expect(result.participantToken).toBe('token');
-    expect(result.inviteLink).toBe('http://localhost:3000/join/abc');
+    expect(result.session.inviteLink).toBe('http://localhost:3000/join/abc');
+    expect(result.session).not.toHaveProperty('participantToken');
   });
 
   it('marks session ready when second participant joins', async () => {
@@ -102,10 +104,51 @@ describe('SessionsService', () => {
 
     const result = await service.join('abc', { nickname: 'Alex' });
 
-    expect(result.status).toBe(SessionStatus.READY);
+    expect(result.session.status).toBe(SessionStatus.READY);
+    expect(result.session).not.toHaveProperty('participantToken');
     expect(sessionsRepository.updateStatus.mock.calls[0]).toEqual([
       'session-1',
       SessionStatus.READY,
     ]);
+  });
+
+  it('returns current session for a valid participant context', async () => {
+    sessionsRepository.findById.mockResolvedValue({
+      id: 'session-1',
+      inviteCode: 'abc',
+      status: SessionStatus.READY,
+      finalMovieId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const result = await service.getCurrent({
+      id: 'participant-1',
+      sessionId: 'session-1',
+      nickname: 'Sam',
+    });
+
+    expect(result).toEqual({
+      sessionId: 'session-1',
+      inviteCode: 'abc',
+      inviteLink: 'http://localhost:3000/join/abc',
+      status: SessionStatus.READY,
+      participant: {
+        id: 'participant-1',
+        nickname: 'Sam',
+      },
+    });
+  });
+
+  it('throws when current participant session is missing', async () => {
+    sessionsRepository.findById.mockResolvedValue(null);
+
+    await expect(
+      service.getCurrent({
+        id: 'participant-1',
+        sessionId: 'missing-session',
+        nickname: null,
+      }),
+    ).rejects.toThrow(NotFoundException);
   });
 });

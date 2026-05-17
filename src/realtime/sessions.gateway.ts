@@ -7,7 +7,9 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import { OnEvent } from '@nestjs/event-emitter';
+import { SessionStatus } from '@prisma/client';
 import { Server, Socket } from 'socket.io';
+import { extractParticipantTokenFromHeaders } from '../common/auth/participant-token.extractor';
 import { ParticipantContext } from '../common/types/participant-context.type';
 import {
   MATCH_CREATED_EVENT,
@@ -32,16 +34,19 @@ import {
   SwipeCreatedEvent,
 } from '../swipes/events/swipe-created.event';
 import { SwipesService } from '../swipes/swipes.service';
-import { FinalSelectPayload, JoinSessionPayload } from './dto/realtime-events.dto';
+import {
+  FinalSelectPayload,
+  JoinSessionPayload,
+  ParticipantJoinedPayload,
+  SessionReadyPayload,
+  SessionStatePayload,
+  SessionUpdatedPayload,
+} from './dto/realtime-events.dto';
 
 type AuthedSocket = Socket & { data: { participant?: ParticipantContext } };
 
 @WebSocketGateway({
   namespace: '/sessions',
-  cors: {
-    origin: true,
-    credentials: true,
-  },
 })
 export class SessionsGateway implements OnGatewayConnection {
   @WebSocketServer()
@@ -67,9 +72,12 @@ export class SessionsGateway implements OnGatewayConnection {
       client.data.participant = participant;
       await client.join(participant.sessionId);
       client.emit('session:joined', participant);
+      const state: SessionStatePayload =
+        await this.sessionsService.getState(participant);
+      client.emit('session:state', state);
       client.to(participant.sessionId).emit('participant:joined', {
         participantId: participant.id,
-      });
+      } satisfies ParticipantJoinedPayload);
     } catch {
       client.disconnect(true);
     }
@@ -85,9 +93,12 @@ export class SessionsGateway implements OnGatewayConnection {
     );
     client.data.participant = participant;
     await client.join(participant.sessionId);
+    const state: SessionStatePayload =
+      await this.sessionsService.getState(participant);
+    client.emit('session:state', state);
     client.to(participant.sessionId).emit('participant:joined', {
       participantId: participant.id,
-    });
+    } satisfies ParticipantJoinedPayload);
     return participant;
   }
 
@@ -151,10 +162,12 @@ export class SessionsGateway implements OnGatewayConnection {
   handleSessionUpdated(event: SessionUpdatedEvent): void {
     this.server.to(event.sessionId).emit('session:updated', {
       status: event.status,
-    });
+    } satisfies SessionUpdatedPayload);
 
-    if (event.status === 'READY') {
-      this.server.to(event.sessionId).emit('session:ready');
+    if (event.status === SessionStatus.READY) {
+      this.server.to(event.sessionId).emit('session:ready', {
+        status: SessionStatus.READY,
+      } satisfies SessionReadyPayload);
     }
   }
 
@@ -181,7 +194,6 @@ export class SessionsGateway implements OnGatewayConnection {
       return authToken;
     }
 
-    const header = client.handshake.headers['x-participant-token'];
-    return Array.isArray(header) ? header[0] : header;
+    return extractParticipantTokenFromHeaders(client.handshake.headers);
   }
 }
