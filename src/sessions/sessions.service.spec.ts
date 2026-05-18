@@ -1,10 +1,9 @@
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { SessionStatus } from '@prisma/client';
 import { ParticipantsRepository } from '../participants/participants.repository';
 import { ParticipantsService } from '../participants/participants.service';
-import { SESSION_UPDATED_EVENT } from './events/session-updated.event';
 import { SessionsRepository } from './sessions.repository';
 import { SessionsService } from './sessions.service';
 
@@ -34,6 +33,7 @@ describe('SessionsService', () => {
     } as unknown as jest.Mocked<ParticipantsRepository>;
     participantsService = {
       createAnonymous: jest.fn(),
+      validateToken: jest.fn(),
     } as unknown as jest.Mocked<ParticipantsService>;
     const configService = {
       get: jest.fn().mockReturnValue('http://localhost:3000'),
@@ -47,6 +47,10 @@ describe('SessionsService', () => {
       configService,
       eventEmitter,
     );
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   it('creates a session with first anonymous participant', async () => {
@@ -96,7 +100,7 @@ describe('SessionsService', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     });
-    participantsRepository.countActiveBySession.mockResolvedValue(1);
+    participantsRepository.countBySession.mockResolvedValue(1);
     participantsService.createAnonymous.mockResolvedValue({
       token: 'token',
       participant: {
@@ -177,7 +181,8 @@ describe('SessionsService', () => {
     ).rejects.toThrow(NotFoundException);
   });
 
-  it('closes a waiting session when the last active participant leaves', async () => {
+  it('keeps a waiting session open and schedules close when the last active participant leaves', async () => {
+    jest.useFakeTimers();
     sessionsRepository.findById.mockResolvedValue({
       id: 'session-1',
       inviteCode: 'abc',
@@ -216,8 +221,11 @@ describe('SessionsService', () => {
       leftAt: null,
     });
 
-    expect(result.status).toBe(SessionStatus.CLOSED);
+    expect(result.status).toBe(SessionStatus.WAITING);
     expect(result.participantsCount).toBe(0);
+
+    await jest.advanceTimersByTimeAsync(30_000);
+
     expect(sessionsRepository.updateStatus.mock.calls[0]).toEqual([
       'session-1',
       SessionStatus.CLOSED,
@@ -338,58 +346,71 @@ describe('SessionsService', () => {
     expect(sessionsRepository.countMatches.mock.calls).toHaveLength(0);
   });
 
-  it('lets the creator close an active session', async () => {
-    sessionsRepository.findById.mockResolvedValue({
+  it('rejects a replacement participant after two participants have existed', async () => {
+    sessionsRepository.findByInviteCode.mockResolvedValue({
       id: 'session-1',
       inviteCode: 'abc',
-      status: SessionStatus.READY,
+      status: SessionStatus.WAITING,
       finalMovieId: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
-    participantsRepository.findById.mockResolvedValue({
-      id: 'participant-1',
-      sessionId: 'session-1',
-      tokenHash: 'hash',
-      nickname: 'Sam',
-      isCreator: true,
-      leftAt: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
+    participantsRepository.countBySession.mockResolvedValue(2);
 
-    const result = await service.close('session-1', {
-      id: 'participant-1',
-      sessionId: 'session-1',
-      nickname: 'Sam',
-      isCreator: true,
-      leftAt: null,
-    });
-
-    expect(result.status).toBe(SessionStatus.CLOSED);
-    expect(sessionsRepository.updateStatus.mock.calls[0]).toEqual([
-      'session-1',
-      SessionStatus.CLOSED,
-    ]);
-    expect(eventEmitter.emit.mock.calls[0]).toEqual([
-      SESSION_UPDATED_EVENT,
-      expect.objectContaining({
-        sessionId: 'session-1',
-        status: SessionStatus.CLOSED,
-      }),
-    ]);
+    await expect(service.join('abc', { nickname: 'New' })).rejects.toThrow(
+      'Session already has two participants',
+    );
+    expect(participantsService.createAnonymous.mock.calls).toHaveLength(0);
   });
 
-  it('rejects close from a non-creator participant', async () => {
-    sessionsRepository.findById.mockResolvedValue({
+  it('rejoins an existing participant from invite when their cookie matches the session', async () => {
+    const leftAt = new Date();
+    sessionsRepository.findByInviteCode.mockResolvedValue({
       id: 'session-1',
       inviteCode: 'abc',
-      status: SessionStatus.READY,
+      status: SessionStatus.WAITING,
       finalMovieId: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
+    sessionsRepository.findById
+      .mockResolvedValueOnce({
+        id: 'session-1',
+        inviteCode: 'abc',
+        status: SessionStatus.WAITING,
+        finalMovieId: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .mockResolvedValueOnce({
+        id: 'session-1',
+        inviteCode: 'abc',
+        status: SessionStatus.READY,
+        finalMovieId: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    participantsService.validateToken.mockResolvedValue({
+      id: 'participant-2',
+      sessionId: 'session-1',
+      nickname: 'Alex',
+      isCreator: false,
+      leftAt,
+    });
     participantsRepository.findById.mockResolvedValue({
+      id: 'participant-2',
+      sessionId: 'session-1',
+      tokenHash: 'hash',
+      nickname: 'Alex',
+      isCreator: false,
+      leftAt,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.countActiveBySession
+      .mockResolvedValueOnce(1)
+      .mockResolvedValueOnce(2);
+    participantsRepository.markActive.mockResolvedValue({
       id: 'participant-2',
       sessionId: 'session-1',
       tokenHash: 'hash',
@@ -400,29 +421,87 @@ describe('SessionsService', () => {
       updatedAt: new Date(),
     });
 
-    await expect(
-      service.close('session-1', {
-        id: 'participant-2',
-        sessionId: 'session-1',
-        nickname: 'Alex',
-        isCreator: false,
-        leftAt: null,
-      }),
-    ).rejects.toThrow(ForbiddenException);
-    expect(sessionsRepository.updateStatus.mock.calls).toHaveLength(0);
+    const result = await service.join('abc', { nickname: 'Ignored' }, 'token');
+
+    expect(result.participantToken).toBeUndefined();
+    expect(result.session.status).toBe(SessionStatus.READY);
+    expect(result.session.participantsCount).toBe(2);
+    expect(result.session.participant.id).toBe('participant-2');
+    expect(participantsService.createAnonymous.mock.calls).toHaveLength(0);
+    expect(participantsRepository.markActive.mock.calls[0]).toEqual([
+      'participant-2',
+    ]);
   });
 
-  it('returns closed status without updating an already closed session', async () => {
-    sessionsRepository.findById.mockResolvedValue({
+  it('does not use a cookie from another session as an invite rejoin', async () => {
+    sessionsRepository.findByInviteCode.mockResolvedValue({
       id: 'session-1',
       inviteCode: 'abc',
-      status: SessionStatus.CLOSED,
+      status: SessionStatus.WAITING,
       finalMovieId: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
+    participantsService.validateToken.mockResolvedValue({
+      id: 'participant-other',
+      sessionId: 'session-other',
+      nickname: null,
+      isCreator: false,
+      leftAt: null,
+    });
+    participantsRepository.countBySession.mockResolvedValue(2);
 
-    const result = await service.close('session-1', {
+    await expect(service.join('abc', {}, 'other-token')).rejects.toThrow(
+      'Session already has two participants',
+    );
+    expect(participantsService.createAnonymous.mock.calls).toHaveLength(0);
+  });
+
+  it('cancels pending close when an old participant rejoins', async () => {
+    jest.useFakeTimers();
+    sessionsRepository.findById.mockResolvedValue({
+      id: 'session-1',
+      inviteCode: 'abc',
+      status: SessionStatus.WAITING,
+      finalMovieId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.findById.mockResolvedValue({
+      id: 'participant-1',
+      sessionId: 'session-1',
+      tokenHash: 'hash',
+      nickname: 'Sam',
+      isCreator: true,
+      leftAt: new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.markLeft.mockResolvedValue({
+      id: 'participant-1',
+      sessionId: 'session-1',
+      tokenHash: 'hash',
+      nickname: 'Sam',
+      isCreator: true,
+      leftAt: new Date(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.markActive.mockResolvedValue({
+      id: 'participant-1',
+      sessionId: 'session-1',
+      tokenHash: 'hash',
+      nickname: 'Sam',
+      isCreator: true,
+      leftAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.countActiveBySession
+      .mockResolvedValueOnce(0)
+      .mockResolvedValueOnce(1);
+
+    await service.leave('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
       nickname: 'Sam',
@@ -430,9 +509,20 @@ describe('SessionsService', () => {
       leftAt: null,
     });
 
-    expect(result.status).toBe(SessionStatus.CLOSED);
-    expect(participantsRepository.findById.mock.calls).toHaveLength(0);
-    expect(sessionsRepository.updateStatus.mock.calls).toHaveLength(0);
+    await service.rejoin({
+      id: 'participant-1',
+      sessionId: 'session-1',
+      nickname: 'Sam',
+      isCreator: true,
+      leftAt: new Date(),
+    });
+
+    await jest.advanceTimersByTimeAsync(30_000);
+
+    expect(sessionsRepository.updateStatus.mock.calls).not.toContainEqual([
+      'session-1',
+      SessionStatus.CLOSED,
+    ]);
   });
 
   it('reactivates an old participant and marks the session ready', async () => {

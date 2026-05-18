@@ -15,5 +15,5 @@ export interface SessionResponse {
 
 export interface AuthenticatedSessionResponse {
   session: SessionResponse;
-  participantToken: string;
+  participantToken?: string;
 }

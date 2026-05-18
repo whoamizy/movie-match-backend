@@ -2,6 +2,7 @@ import {
   ConnectedSocket,
   MessageBody,
   OnGatewayConnection,
+  OnGatewayDisconnect,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
@@ -44,14 +45,20 @@ import {
   SessionUpdatedPayload,
 } from './dto/realtime-events.dto';
 
-type AuthedSocket = Socket & { data: { participant?: ParticipantContext } };
+type AuthedSocket = Socket & {
+  data: { participant?: ParticipantContext; presenceRegistered?: boolean };
+};
 
 @WebSocketGateway({
   namespace: '/sessions',
 })
-export class SessionsGateway implements OnGatewayConnection {
+export class SessionsGateway
+  implements OnGatewayConnection, OnGatewayDisconnect
+{
   @WebSocketServer()
   private server: Server;
+
+  private readonly participantSocketCounts = new Map<string, number>();
 
   constructor(
     private readonly participantsService: ParticipantsService,
@@ -72,6 +79,7 @@ export class SessionsGateway implements OnGatewayConnection {
       const tokenParticipant = await this.participantsService.validateToken(token);
       const participant = await this.sessionsService.rejoin(tokenParticipant);
       client.data.participant = participant;
+      this.registerParticipantSocket(client, participant);
       await client.join(participant.sessionId);
       client.emit('session:joined', participant);
       const state: SessionStatePayload =
@@ -79,6 +87,7 @@ export class SessionsGateway implements OnGatewayConnection {
       client.emit('session:state', state);
       client.to(participant.sessionId).emit('participant:joined', {
         participantId: participant.id,
+        status: state.status,
         participantsCount: state.participantsCount,
       } satisfies ParticipantJoinedPayload);
     } catch {
@@ -96,15 +105,42 @@ export class SessionsGateway implements OnGatewayConnection {
     );
     const participant = await this.sessionsService.rejoin(tokenParticipant);
     client.data.participant = participant;
+    this.registerParticipantSocket(client, participant);
     await client.join(participant.sessionId);
     const state: SessionStatePayload =
       await this.sessionsService.getState(participant);
     client.emit('session:state', state);
     client.to(participant.sessionId).emit('participant:joined', {
       participantId: participant.id,
+      status: state.status,
       participantsCount: state.participantsCount,
     } satisfies ParticipantJoinedPayload);
     return participant;
+  }
+
+  async handleDisconnect(client: AuthedSocket): Promise<void> {
+    const participant = client.data.participant as ParticipantContext | undefined;
+    if (!participant || participant.leftAt) {
+      return;
+    }
+
+    if (!this.unregisterParticipantSocket(client, participant)) {
+      return;
+    }
+
+    const result = await this.sessionsService.leave(
+      participant.sessionId,
+      participant,
+    );
+    this.server.to(participant.sessionId).emit('participant:left', {
+      participantId: participant.id,
+      status: result.status,
+      participantsCount: result.participantsCount,
+    } satisfies ParticipantLeftPayload);
+    client.data.participant = {
+      ...participant,
+      leftAt: new Date(),
+    };
   }
 
   @SubscribeMessage('preferences:update')
@@ -144,8 +180,10 @@ export class SessionsGateway implements OnGatewayConnection {
       participant.sessionId,
       participant,
     );
+    this.clearParticipantSockets(client, participant);
     client.to(participant.sessionId).emit('participant:left', {
       participantId: participant.id,
+      status: result.status,
       participantsCount: result.participantsCount,
     } satisfies ParticipantLeftPayload);
     client.data.participant = {
@@ -184,14 +222,20 @@ export class SessionsGateway implements OnGatewayConnection {
   }
 
   @OnEvent(SESSION_UPDATED_EVENT)
-  handleSessionUpdated(event: SessionUpdatedEvent): void {
+  async handleSessionUpdated(event: SessionUpdatedEvent): Promise<void> {
+    const state = await this.sessionsService.getStateBySessionId(
+      event.sessionId,
+    );
+
     this.server.to(event.sessionId).emit('session:updated', {
-      status: event.status,
+      status: state.status,
+      participantsCount: state.participantsCount,
     } satisfies SessionUpdatedPayload);
 
     if (event.status === SessionStatus.READY) {
       this.server.to(event.sessionId).emit('session:ready', {
-        status: SessionStatus.READY,
+        status: state.status,
+        participantsCount: state.participantsCount,
       } satisfies SessionReadyPayload);
     }
 
@@ -224,5 +268,51 @@ export class SessionsGateway implements OnGatewayConnection {
     }
 
     return extractParticipantTokenFromHeaders(client.handshake.headers);
+  }
+
+  private registerParticipantSocket(
+    client: AuthedSocket,
+    participant: ParticipantContext,
+  ): void {
+    if (client.data.presenceRegistered) {
+      return;
+    }
+
+    const socketsCount = this.participantSocketCounts.get(participant.id) ?? 0;
+    this.participantSocketCounts.set(participant.id, socketsCount + 1);
+    client.data.presenceRegistered = true;
+  }
+
+  private unregisterParticipantSocket(
+    client: AuthedSocket,
+    participant: ParticipantContext,
+  ): boolean {
+    if (!client.data.presenceRegistered) {
+      return true;
+    }
+
+    const socketsCount = this.participantSocketCounts.get(participant.id) ?? 0;
+    if (socketsCount <= 0) {
+      client.data.presenceRegistered = false;
+      return false;
+    }
+
+    if (socketsCount > 1) {
+      this.participantSocketCounts.set(participant.id, socketsCount - 1);
+      client.data.presenceRegistered = false;
+      return false;
+    }
+
+    this.participantSocketCounts.delete(participant.id);
+    client.data.presenceRegistered = false;
+    return true;
+  }
+
+  private clearParticipantSockets(
+    client: AuthedSocket,
+    participant: ParticipantContext,
+  ): void {
+    this.participantSocketCounts.delete(participant.id);
+    client.data.presenceRegistered = false;
   }
 }

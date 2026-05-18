@@ -1,7 +1,7 @@
 import {
   ConflictException,
-  ForbiddenException,
   Injectable,
+  OnModuleDestroy,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -28,7 +28,10 @@ import {
 import { SessionsRepository } from './sessions.repository';
 
 @Injectable()
-export class SessionsService {
+export class SessionsService implements OnModuleDestroy {
+  private readonly closeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly closeDelayMs = 30_000;
+
   constructor(
     private readonly sessionsRepository: SessionsRepository,
     private readonly participantsRepository: ParticipantsRepository,
@@ -36,6 +39,13 @@ export class SessionsService {
     private readonly configService: ConfigService,
     private readonly eventEmitter: EventEmitter2,
   ) {}
+
+  onModuleDestroy(): void {
+    for (const timer of this.closeTimers.values()) {
+      clearTimeout(timer);
+    }
+    this.closeTimers.clear();
+  }
 
   async create(dto: CreateSessionDto): Promise<AuthenticatedSessionResponse> {
     const session = await this.sessionsRepository.create(
@@ -65,6 +75,7 @@ export class SessionsService {
   async join(
     inviteCode: string,
     dto: JoinSessionDto,
+    participantToken?: string,
   ): Promise<AuthenticatedSessionResponse> {
     const session = await this.sessionsRepository.findByInviteCode(inviteCode);
 
@@ -76,8 +87,28 @@ export class SessionsService {
       throw new ConflictException('Session is closed');
     }
 
+    const existingParticipant = await this.getRejoinParticipant(
+      participantToken,
+      session.id,
+    );
+    if (existingParticipant) {
+      const rejoinedParticipant = await this.rejoin(existingParticipant);
+      const state = await this.getState(rejoinedParticipant);
+
+      return {
+        session: this.buildSessionResponse(
+          {
+            ...session,
+            status: state.status,
+          },
+          rejoinedParticipant,
+          state.participantsCount,
+        ),
+      };
+    }
+
     const participantsCount =
-      await this.participantsRepository.countActiveBySession(session.id);
+      await this.participantsRepository.countBySession(session.id);
 
     if (participantsCount >= 2) {
       throw new ConflictException('Session already has two participants');
@@ -127,15 +158,19 @@ export class SessionsService {
   async getState(
     participant: ParticipantContext,
   ): Promise<{ status: SessionStatus; participantsCount: number }> {
-    const session = await this.sessionsRepository.findById(participant.sessionId);
+    return this.getStateBySessionId(participant.sessionId);
+  }
+
+  async getStateBySessionId(
+    sessionId: string,
+  ): Promise<{ status: SessionStatus; participantsCount: number }> {
+    const session = await this.sessionsRepository.findById(sessionId);
     if (!session) {
       throw new NotFoundException('Session not found');
     }
 
     const participantsCount =
-      await this.participantsRepository.countActiveBySession(
-        participant.sessionId,
-      );
+      await this.participantsRepository.countActiveBySession(sessionId);
 
     return {
       status: session.status,
@@ -225,41 +260,13 @@ export class SessionsService {
       this.emitSessionUpdated(sessionId, nextStatus);
     }
 
+    if (activeParticipantsCount === 0) {
+      this.scheduleCloseIfEmpty(sessionId);
+    } else {
+      this.cancelPendingClose(sessionId);
+    }
+
     return { status: nextStatus, participantsCount: activeParticipantsCount };
-  }
-
-  async close(
-    sessionId: string,
-    participant: ParticipantContext,
-  ): Promise<{ status: SessionStatus }> {
-    if (sessionId !== participant.sessionId) {
-      throw new NotFoundException('Session not found for participant');
-    }
-
-    const session = await this.sessionsRepository.findById(sessionId);
-    if (!session) {
-      throw new NotFoundException('Session not found');
-    }
-
-    if (session.status === SessionStatus.CLOSED) {
-      return { status: SessionStatus.CLOSED };
-    }
-
-    const storedParticipant = await this.participantsRepository.findById(
-      participant.id,
-    );
-    if (!storedParticipant || storedParticipant.sessionId !== sessionId) {
-      throw new NotFoundException('Participant not found');
-    }
-
-    if (!storedParticipant.isCreator) {
-      throw new ForbiddenException('Only the session creator can close it');
-    }
-
-    await this.sessionsRepository.updateStatus(sessionId, SessionStatus.CLOSED);
-    this.emitSessionUpdated(sessionId, SessionStatus.CLOSED);
-
-    return { status: SessionStatus.CLOSED };
   }
 
   async rejoin(participant: ParticipantContext): Promise<ParticipantContext> {
@@ -288,6 +295,8 @@ export class SessionsService {
     if (storedParticipant.leftAt && activeParticipantsCount >= 2) {
       throw new ConflictException('Session already has two participants');
     }
+
+    this.cancelPendingClose(session.id);
 
     const activeParticipant = storedParticipant.leftAt
       ? await this.participantsRepository.markActive(storedParticipant.id)
@@ -326,6 +335,24 @@ export class SessionsService {
     throw new ConflictException('Could not generate unique invite code');
   }
 
+  private async getRejoinParticipant(
+    participantToken: string | undefined,
+    sessionId: string,
+  ): Promise<ParticipantContext | null> {
+    if (!participantToken) {
+      return null;
+    }
+
+    try {
+      const participant =
+        await this.participantsService.validateToken(participantToken);
+
+      return participant.sessionId === sessionId ? participant : null;
+    } catch {
+      return null;
+    }
+  }
+
   private buildInviteLink(inviteCode: string): string {
     const frontendOrigin =
       this.configService.get<string>('app.frontendOrigin') ??
@@ -337,15 +364,50 @@ export class SessionsService {
     currentStatus: SessionStatus,
     activeParticipantsCount: number,
   ): SessionStatus {
-    if (activeParticipantsCount === 0) {
-      return SessionStatus.CLOSED;
-    }
-
     if (activeParticipantsCount < 2) {
       return SessionStatus.WAITING;
     }
 
     return currentStatus;
+  }
+
+  private scheduleCloseIfEmpty(sessionId: string): void {
+    if (this.closeTimers.has(sessionId)) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      this.closeTimers.delete(sessionId);
+      void this.closeIfStillEmpty(sessionId);
+    }, this.closeDelayMs);
+
+    this.closeTimers.set(sessionId, timer);
+  }
+
+  private cancelPendingClose(sessionId: string): void {
+    const timer = this.closeTimers.get(sessionId);
+    if (!timer) {
+      return;
+    }
+
+    clearTimeout(timer);
+    this.closeTimers.delete(sessionId);
+  }
+
+  private async closeIfStillEmpty(sessionId: string): Promise<void> {
+    const session = await this.sessionsRepository.findById(sessionId);
+    if (!session || session.status === SessionStatus.CLOSED) {
+      return;
+    }
+
+    const activeParticipantsCount =
+      await this.participantsRepository.countActiveBySession(sessionId);
+    if (activeParticipantsCount > 0) {
+      return;
+    }
+
+    await this.sessionsRepository.updateStatus(sessionId, SessionStatus.CLOSED);
+    this.emitSessionUpdated(sessionId, SessionStatus.CLOSED);
   }
 
   private emitSessionUpdated(sessionId: string, status: SessionStatus): void {

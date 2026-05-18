@@ -27,18 +27,22 @@ export interface SessionStatePayload {
 
 export interface SessionUpdatedPayload {
   status: SessionStatus;
+  participantsCount: number;
 }
 
 export interface SessionReadyPayload {
   status: SessionStatus;
+  participantsCount: number;
 }
 
 export interface ParticipantJoinedPayload {
   participantId: string;
+  status: SessionStatus;
   participantsCount: number;
 }
 
 export interface ParticipantLeftPayload {
   participantId: string;
+  status: SessionStatus;
   participantsCount: number;
 }

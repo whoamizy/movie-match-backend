@@ -177,6 +177,7 @@ describe('sessions REST contract', () => {
       sessionId: createResponse.body.sessionId,
       inviteCode: createResponse.body.inviteCode,
       inviteLink: createResponse.body.inviteLink,
+      participantsCount: 1,
       status: SessionStatus.WAITING,
       participant: {
         id: 'participant-3',
@@ -192,7 +193,7 @@ describe('sessions REST contract', () => {
     await request(httpServer).get('/api/v1/sessions/current').expect(401);
   });
 
-  it('requires a participant token to close a session', async () => {
+  it('does not expose the manual close endpoint', async () => {
     const httpServer = app.getHttpServer() as Server;
     const createResponse = await request(httpServer)
       .post('/api/v1/sessions')
@@ -201,48 +202,24 @@ describe('sessions REST contract', () => {
 
     await request(httpServer)
       .post(`/api/v1/sessions/${createResponse.body.sessionId}/close`)
-      .expect(401);
+      .expect(404);
   });
 
-  it('rejects non-creator close and lets the creator close a session', async () => {
+  it('rejects a replacement participant after the original pair exists', async () => {
     const httpServer = app.getHttpServer() as Server;
     const createResponse = await request(httpServer)
       .post('/api/v1/sessions')
       .send({ nickname: 'Morgan' })
       .expect(201);
-    const sessionId = (createResponse.body as { sessionId: string }).sessionId;
-    const creatorCookie = extractFirstCookie(createResponse);
 
-    const joinResponse = await request(httpServer)
+    await request(httpServer)
       .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
       .send({ nickname: 'Riley' })
       .expect(201);
-    const participantCookie = extractFirstCookie(joinResponse);
 
     await request(httpServer)
-      .post(`/api/v1/sessions/${createResponse.body.sessionId}/close`)
-      .set('Cookie', participantCookie)
-      .expect(403);
-
-    const closeResponse = await request(httpServer)
-      .post(`/api/v1/sessions/${createResponse.body.sessionId}/close`)
-      .set('Cookie', creatorCookie)
-      .expect(201);
-
-    expect(closeResponse.body).toEqual({ status: SessionStatus.CLOSED });
-    expect(sessions.get(sessionId).status).toBe(SessionStatus.CLOSED);
+      .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
+      .send({ nickname: 'New' })
+      .expect(409);
   });
 });
-
-function extractFirstCookie(response: request.Response): string {
-  const setCookieHeader: unknown = response.headers['set-cookie'];
-  const participantCookie = Array.isArray(setCookieHeader)
-    ? setCookieHeader[0]
-    : setCookieHeader;
-
-  if (typeof participantCookie !== 'string') {
-    throw new Error('Expected participant cookie to be set');
-  }
-
-  return participantCookie;
-}
