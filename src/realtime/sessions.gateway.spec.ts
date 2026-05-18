@@ -26,6 +26,8 @@ describe('SessionsGateway', () => {
     id: 'participant-1',
     sessionId: 'session-1',
     nickname: 'Sam',
+    isCreator: true,
+    leftAt: null,
   };
   const sessionState = {
     status: SessionStatus.WAITING,
@@ -33,7 +35,9 @@ describe('SessionsGateway', () => {
   };
 
   let participantsService: jest.Mocked<Pick<ParticipantsService, 'validateToken'>>;
-  let sessionsService: jest.Mocked<Pick<SessionsService, 'getState'>>;
+  let sessionsService: jest.Mocked<
+    Pick<SessionsService, 'getState' | 'getStateBySessionId' | 'leave' | 'rejoin'>
+  >;
   let gateway: SessionsGateway;
 
   beforeEach(() => {
@@ -42,6 +46,9 @@ describe('SessionsGateway', () => {
     };
     sessionsService = {
       getState: jest.fn(),
+      getStateBySessionId: jest.fn(),
+      leave: jest.fn(),
+      rejoin: jest.fn(),
     };
     gateway = new SessionsGateway(
       participantsService as unknown as ParticipantsService,
@@ -50,10 +57,16 @@ describe('SessionsGateway', () => {
       {} as MoviesService,
       {} as SwipesService,
     );
+    gateway['server'] = {
+      to: jest.fn().mockReturnValue({
+        emit: jest.fn(),
+      }),
+    } as any;
   });
 
   it('authenticates a socket from the participantToken cookie', async () => {
     participantsService.validateToken.mockResolvedValue(participant);
+    sessionsService.rejoin.mockResolvedValue(participant);
     sessionsService.getState.mockResolvedValue(sessionState);
     const roomEmit = jest.fn();
     const client = createSocket({
@@ -66,6 +79,7 @@ describe('SessionsGateway', () => {
     expect(participantsService.validateToken).toHaveBeenCalledWith(
       'cookie-token',
     );
+    expect(sessionsService.rejoin).toHaveBeenCalledWith(participant);
     expect(client.data.participant).toEqual(participant);
     expect(client.join).toHaveBeenCalledWith('session-1');
     expect(client.emit).toHaveBeenCalledWith('session:joined', participant);
@@ -73,8 +87,98 @@ describe('SessionsGateway', () => {
     expect(client.to).toHaveBeenCalledWith('session-1');
     expect(roomEmit).toHaveBeenCalledWith('participant:joined', {
       participantId: 'participant-1',
+      status: SessionStatus.WAITING,
+      participantsCount: 1,
     });
     expect(client.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('broadcasts the updated participants count when a socket leaves', async () => {
+    sessionsService.leave.mockResolvedValue({
+      status: SessionStatus.WAITING,
+      participantsCount: 1,
+    });
+    const roomEmit = jest.fn();
+    const client = createSocket({ roomEmit });
+    client.data.participant = {
+      ...participant,
+      id: 'participant-2',
+      isCreator: false,
+    };
+
+    const result = await gateway.leave(client);
+
+    expect(result).toEqual({
+      status: SessionStatus.WAITING,
+      participantsCount: 1,
+    });
+    expect(sessionsService.leave).toHaveBeenCalledWith('session-1', {
+      ...participant,
+      id: 'participant-2',
+      isCreator: false,
+    });
+    expect(client.to).toHaveBeenCalledWith('session-1');
+    expect(roomEmit).toHaveBeenCalledWith('participant:left', {
+      participantId: 'participant-2',
+      status: SessionStatus.WAITING,
+      participantsCount: 1,
+    });
+    expect(client.data.participant?.leftAt).toBeInstanceOf(Date);
+  });
+
+  it('broadcasts the updated participants count when a socket disconnects', async () => {
+    sessionsService.leave.mockResolvedValue({
+      status: SessionStatus.WAITING,
+      participantsCount: 1,
+    });
+    const roomEmit = jest.fn();
+    const serverTo = jest.fn().mockReturnValue({
+      emit: roomEmit,
+    });
+    gateway['server'] = {
+      to: serverTo,
+    } as any;
+    const client = createSocket();
+    client.data.participant = {
+      ...participant,
+      id: 'participant-2',
+      isCreator: false,
+    };
+
+    await gateway.handleDisconnect(client);
+
+    expect(sessionsService.leave).toHaveBeenCalledWith('session-1', {
+      ...participant,
+      id: 'participant-2',
+      isCreator: false,
+    });
+    expect(serverTo).toHaveBeenCalledWith('session-1');
+    expect(roomEmit).toHaveBeenCalledWith('participant:left', {
+      participantId: 'participant-2',
+      status: SessionStatus.WAITING,
+      participantsCount: 1,
+    });
+    expect(client.data.participant?.leftAt).toBeInstanceOf(Date);
+  });
+
+  it('does not mark a participant left until their last socket disconnects', async () => {
+    participantsService.validateToken.mockResolvedValue(participant);
+    sessionsService.rejoin.mockResolvedValue(participant);
+    sessionsService.getState.mockResolvedValue(sessionState);
+    sessionsService.leave.mockResolvedValue({
+      status: SessionStatus.WAITING,
+      participantsCount: 1,
+    });
+    const firstClient = createSocket({ cookie: 'participantToken=token' });
+    const secondClient = createSocket({ cookie: 'participantToken=token' });
+
+    await gateway.handleConnection(firstClient);
+    await gateway.handleConnection(secondClient);
+    await gateway.handleDisconnect(firstClient);
+
+    expect(sessionsService.leave).not.toHaveBeenCalled();
+    await gateway.handleDisconnect(secondClient);
+    expect(sessionsService.leave).toHaveBeenCalledTimes(1);
   });
 
   it('disconnects sockets without any participant token', async () => {

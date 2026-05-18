@@ -4,11 +4,13 @@ import {
   Get,
   Param,
   Post,
+  Req,
   Res,
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Response } from 'express';
+import { Request, Response } from 'express';
+import { extractParticipantTokenFromHeaders } from '../common/auth/participant-token.extractor';
 import {
   buildParticipantTokenCookieOptions,
   PARTICIPANT_TOKEN_COOKIE_NAME,
@@ -34,7 +36,10 @@ export class SessionsController {
     @Res({ passthrough: true }) response: Response,
   ): Promise<SessionResponse> {
     const result = await this.sessionsService.create(dto);
-    this.setParticipantTokenCookie(response, result.participantToken);
+    if (result.participantToken) {
+      this.setParticipantTokenCookie(response, result.participantToken);
+    }
+
     return result.session;
   }
 
@@ -42,10 +47,19 @@ export class SessionsController {
   async join(
     @Param('inviteCode') inviteCode: string,
     @Body() dto: JoinSessionDto,
+    @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<SessionResponse> {
-    const result = await this.sessionsService.join(inviteCode, dto);
-    this.setParticipantTokenCookie(response, result.participantToken);
+    const result = await this.sessionsService.join(
+      inviteCode,
+      dto,
+      extractParticipantTokenFromHeaders(request.headers),
+    );
+
+    if (result.participantToken) {
+      this.setParticipantTokenCookie(response, result.participantToken);
+    }
+
     return result.session;
   }
 
@@ -55,6 +69,15 @@ export class SessionsController {
     @CurrentParticipant() participant: ParticipantContext,
   ): Promise<SessionResponse> {
     return this.sessionsService.getCurrent(participant);
+  }
+
+  @Post(':sessionId/leave')
+  @UseGuards(ParticipantTokenGuard)
+  async leave(
+    @Param('sessionId') sessionId: string,
+    @CurrentParticipant() participant: ParticipantContext,
+  ): Promise<{ status: string; participantsCount: number }> {
+    return this.sessionsService.leave(sessionId, participant);
   }
 
   private setParticipantTokenCookie(

@@ -22,6 +22,8 @@ describe('ParticipantsService', () => {
       sessionId: 'session-1',
       tokenHash: 'hash',
       nickname: 'Sam',
+      isCreator: false,
+      leftAt: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
@@ -33,6 +35,7 @@ describe('ParticipantsService', () => {
       'session-1',
       expect.any(String),
       'Sam',
+      false,
     ]);
     expect(result.participant.id).toBe('participant-1');
   });

@@ -46,7 +46,7 @@ export class MatchesService {
   ): Promise<MovieCard[]> {
     await this.sessionsService.ensureParticipantInSession(
       sessionId,
-      participant.sessionId,
+      participant,
     );
     const matches = await this.matchesRepository.findBySession(sessionId);
 

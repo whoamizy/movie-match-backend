@@ -71,23 +71,37 @@ describe('sessions REST contract', () => {
               sessionId: data.sessionId,
               tokenHash: data.tokenHash,
               nickname: data.nickname ?? null,
+              isCreator: data.isCreator ?? false,
+              leftAt: data.leftAt ?? null,
               createdAt: new Date(),
               updatedAt: new Date(),
             };
             participants.push(participant);
             return Promise.resolve(participant);
           }),
-          findUnique: jest.fn(({ where }: { where: { tokenHash: string } }) =>
-            Promise.resolve(
-              participants.find(
-                (participant) => participant.tokenHash === where.tokenHash,
-              ) ?? null,
-            ),
+          findUnique: jest.fn(
+            ({ where }: { where: { id?: string; tokenHash?: string } }) => {
+              if (where.id) {
+                return Promise.resolve(
+                  participants.find(
+                    (participant) => participant.id === where.id,
+                  ) ?? null,
+                );
+              }
+
+              return Promise.resolve(
+                participants.find(
+                  (participant) => participant.tokenHash === where.tokenHash,
+                ) ?? null,
+              );
+            },
           ),
-          count: jest.fn(({ where }: { where: { sessionId: string } }) =>
+          count: jest.fn(({ where }: { where: { sessionId: string; leftAt?: null } }) =>
             Promise.resolve(
               participants.filter(
-                (participant) => participant.sessionId === where.sessionId,
+                (participant) =>
+                  participant.sessionId === where.sessionId &&
+                  (where.leftAt !== null || participant.leftAt === null),
               ).length,
             ),
           ),
@@ -163,10 +177,12 @@ describe('sessions REST contract', () => {
       sessionId: createResponse.body.sessionId,
       inviteCode: createResponse.body.inviteCode,
       inviteLink: createResponse.body.inviteLink,
+      participantsCount: 1,
       status: SessionStatus.WAITING,
       participant: {
         id: 'participant-3',
         nickname: 'Chris',
+        isCreator: true,
       },
     });
   });
@@ -175,5 +191,35 @@ describe('sessions REST contract', () => {
     const httpServer = app.getHttpServer() as Server;
 
     await request(httpServer).get('/api/v1/sessions/current').expect(401);
+  });
+
+  it('does not expose the manual close endpoint', async () => {
+    const httpServer = app.getHttpServer() as Server;
+    const createResponse = await request(httpServer)
+      .post('/api/v1/sessions')
+      .send({ nickname: 'Taylor' })
+      .expect(201);
+
+    await request(httpServer)
+      .post(`/api/v1/sessions/${createResponse.body.sessionId}/close`)
+      .expect(404);
+  });
+
+  it('rejects a replacement participant after the original pair exists', async () => {
+    const httpServer = app.getHttpServer() as Server;
+    const createResponse = await request(httpServer)
+      .post('/api/v1/sessions')
+      .send({ nickname: 'Morgan' })
+      .expect(201);
+
+    await request(httpServer)
+      .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
+      .send({ nickname: 'Riley' })
+      .expect(201);
+
+    await request(httpServer)
+      .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
+      .send({ nickname: 'New' })
+      .expect(409);
   });
 });

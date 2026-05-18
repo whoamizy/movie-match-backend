@@ -19,7 +19,7 @@ export class PreferencesService {
   ): Promise<SessionPreference> {
     await this.sessionsService.ensureParticipantInSession(
       sessionId,
-      participant.sessionId,
+      participant,
     );
     const preferences = await this.preferencesRepository.upsert(
       sessionId,

@@ -23,7 +23,7 @@ export class MoviesService {
   ): Promise<MovieCard | null> {
     await this.sessionsService.ensureParticipantInSession(
       sessionId,
-      participant.sessionId,
+      participant,
     );
     const criteria = await this.buildCriteria(sessionId);
     const cached = await this.moviesRepository.findNextForParticipant(

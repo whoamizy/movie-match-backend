@@ -35,6 +35,10 @@ export class SessionsRepository {
     });
   }
 
+  async countMatches(id: string): Promise<number> {
+    return this.prisma.match.count({ where: { sessionId: id } });
+  }
+
   async withTransaction<T>(
     callback: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
