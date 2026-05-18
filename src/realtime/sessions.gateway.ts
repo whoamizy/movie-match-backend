@@ -38,6 +38,7 @@ import {
   FinalSelectPayload,
   JoinSessionPayload,
   ParticipantJoinedPayload,
+  ParticipantLeftPayload,
   SessionReadyPayload,
   SessionStatePayload,
   SessionUpdatedPayload,
@@ -68,7 +69,8 @@ export class SessionsGateway implements OnGatewayConnection {
     }
 
     try {
-      const participant = await this.participantsService.validateToken(token);
+      const tokenParticipant = await this.participantsService.validateToken(token);
+      const participant = await this.sessionsService.rejoin(tokenParticipant);
       client.data.participant = participant;
       await client.join(participant.sessionId);
       client.emit('session:joined', participant);
@@ -77,6 +79,7 @@ export class SessionsGateway implements OnGatewayConnection {
       client.emit('session:state', state);
       client.to(participant.sessionId).emit('participant:joined', {
         participantId: participant.id,
+        participantsCount: state.participantsCount,
       } satisfies ParticipantJoinedPayload);
     } catch {
       client.disconnect(true);
@@ -88,9 +91,10 @@ export class SessionsGateway implements OnGatewayConnection {
     @ConnectedSocket() client: AuthedSocket,
     @MessageBody() payload: JoinSessionPayload,
   ): Promise<ParticipantContext> {
-    const participant = await this.participantsService.validateToken(
+    const tokenParticipant = await this.participantsService.validateToken(
       payload.participantToken,
     );
+    const participant = await this.sessionsService.rejoin(tokenParticipant);
     client.data.participant = participant;
     await client.join(participant.sessionId);
     const state: SessionStatePayload =
@@ -98,6 +102,7 @@ export class SessionsGateway implements OnGatewayConnection {
     client.emit('session:state', state);
     client.to(participant.sessionId).emit('participant:joined', {
       participantId: participant.id,
+      participantsCount: state.participantsCount,
     } satisfies ParticipantJoinedPayload);
     return participant;
   }
@@ -130,6 +135,26 @@ export class SessionsGateway implements OnGatewayConnection {
     return this.moviesService.getNextMovie(participant.sessionId, participant);
   }
 
+  @SubscribeMessage('session:leave')
+  async leave(
+    @ConnectedSocket() client: AuthedSocket,
+  ): Promise<{ status: SessionStatus; participantsCount: number }> {
+    const participant = this.getParticipant(client);
+    const result = await this.sessionsService.leave(
+      participant.sessionId,
+      participant,
+    );
+    client.to(participant.sessionId).emit('participant:left', {
+      participantId: participant.id,
+      participantsCount: result.participantsCount,
+    } satisfies ParticipantLeftPayload);
+    client.data.participant = {
+      ...participant,
+      leftAt: new Date(),
+    };
+    return result;
+  }
+
   @SubscribeMessage('final:select')
   async selectFinal(
     @ConnectedSocket() client: AuthedSocket,
@@ -138,7 +163,7 @@ export class SessionsGateway implements OnGatewayConnection {
     const participant = this.getParticipant(client);
     await this.sessionsService.selectFinalMovie(
       participant.sessionId,
-      participant.sessionId,
+      participant,
       payload.movieId,
     );
     return { selected: true };
@@ -168,6 +193,10 @@ export class SessionsGateway implements OnGatewayConnection {
       this.server.to(event.sessionId).emit('session:ready', {
         status: SessionStatus.READY,
       } satisfies SessionReadyPayload);
+    }
+
+    if (event.status === SessionStatus.CLOSED) {
+      this.server.to(event.sessionId).emit('session:closed');
     }
   }
 

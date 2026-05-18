@@ -57,6 +57,24 @@ export class SessionsController {
     return this.sessionsService.getCurrent(participant);
   }
 
+  @Post(':sessionId/leave')
+  @UseGuards(ParticipantTokenGuard)
+  async leave(
+    @Param('sessionId') sessionId: string,
+    @CurrentParticipant() participant: ParticipantContext,
+  ): Promise<{ status: string; participantsCount: number }> {
+    return this.sessionsService.leave(sessionId, participant);
+  }
+
+  @Post(':sessionId/close')
+  @UseGuards(ParticipantTokenGuard)
+  async close(
+    @Param('sessionId') sessionId: string,
+    @CurrentParticipant() participant: ParticipantContext,
+  ): Promise<{ status: string }> {
+    return this.sessionsService.close(sessionId, participant);
+  }
+
   private setParticipantTokenCookie(
     response: Response,
     participantToken: string,

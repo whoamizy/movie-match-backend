@@ -66,7 +66,13 @@ describe('SwipesService', () => {
 
     const result = await service.create(
       'session-1',
-      { id: 'participant-1', sessionId: 'session-1', nickname: null },
+      {
+        id: 'participant-1',
+        sessionId: 'session-1',
+        nickname: null,
+        isCreator: false,
+        leftAt: null,
+      },
       { movieId: 'movie-1', decision: SwipeDecisionDto.LIKE },
     );
 

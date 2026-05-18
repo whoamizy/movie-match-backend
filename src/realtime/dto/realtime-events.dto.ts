@@ -35,4 +35,10 @@ export interface SessionReadyPayload {
 
 export interface ParticipantJoinedPayload {
   participantId: string;
+  participantsCount: number;
+}
+
+export interface ParticipantLeftPayload {
+  participantId: string;
+  participantsCount: number;
 }

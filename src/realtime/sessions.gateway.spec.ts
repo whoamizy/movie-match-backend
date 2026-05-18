@@ -26,6 +26,8 @@ describe('SessionsGateway', () => {
     id: 'participant-1',
     sessionId: 'session-1',
     nickname: 'Sam',
+    isCreator: true,
+    leftAt: null,
   };
   const sessionState = {
     status: SessionStatus.WAITING,
@@ -33,7 +35,9 @@ describe('SessionsGateway', () => {
   };
 
   let participantsService: jest.Mocked<Pick<ParticipantsService, 'validateToken'>>;
-  let sessionsService: jest.Mocked<Pick<SessionsService, 'getState'>>;
+  let sessionsService: jest.Mocked<
+    Pick<SessionsService, 'getState' | 'leave' | 'rejoin'>
+  >;
   let gateway: SessionsGateway;
 
   beforeEach(() => {
@@ -42,6 +46,8 @@ describe('SessionsGateway', () => {
     };
     sessionsService = {
       getState: jest.fn(),
+      leave: jest.fn(),
+      rejoin: jest.fn(),
     };
     gateway = new SessionsGateway(
       participantsService as unknown as ParticipantsService,
@@ -54,6 +60,7 @@ describe('SessionsGateway', () => {
 
   it('authenticates a socket from the participantToken cookie', async () => {
     participantsService.validateToken.mockResolvedValue(participant);
+    sessionsService.rejoin.mockResolvedValue(participant);
     sessionsService.getState.mockResolvedValue(sessionState);
     const roomEmit = jest.fn();
     const client = createSocket({
@@ -66,6 +73,7 @@ describe('SessionsGateway', () => {
     expect(participantsService.validateToken).toHaveBeenCalledWith(
       'cookie-token',
     );
+    expect(sessionsService.rejoin).toHaveBeenCalledWith(participant);
     expect(client.data.participant).toEqual(participant);
     expect(client.join).toHaveBeenCalledWith('session-1');
     expect(client.emit).toHaveBeenCalledWith('session:joined', participant);
@@ -73,8 +81,41 @@ describe('SessionsGateway', () => {
     expect(client.to).toHaveBeenCalledWith('session-1');
     expect(roomEmit).toHaveBeenCalledWith('participant:joined', {
       participantId: 'participant-1',
+      participantsCount: 1,
     });
     expect(client.disconnect).not.toHaveBeenCalled();
+  });
+
+  it('broadcasts the updated participants count when a socket leaves', async () => {
+    sessionsService.leave.mockResolvedValue({
+      status: SessionStatus.WAITING,
+      participantsCount: 1,
+    });
+    const roomEmit = jest.fn();
+    const client = createSocket({ roomEmit });
+    client.data.participant = {
+      ...participant,
+      id: 'participant-2',
+      isCreator: false,
+    };
+
+    const result = await gateway.leave(client);
+
+    expect(result).toEqual({
+      status: SessionStatus.WAITING,
+      participantsCount: 1,
+    });
+    expect(sessionsService.leave).toHaveBeenCalledWith('session-1', {
+      ...participant,
+      id: 'participant-2',
+      isCreator: false,
+    });
+    expect(client.to).toHaveBeenCalledWith('session-1');
+    expect(roomEmit).toHaveBeenCalledWith('participant:left', {
+      participantId: 'participant-2',
+      participantsCount: 1,
+    });
+    expect(client.data.participant?.leftAt).toBeInstanceOf(Date);
   });
 
   it('disconnects sockets without any participant token', async () => {

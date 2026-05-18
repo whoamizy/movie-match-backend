@@ -71,23 +71,37 @@ describe('sessions REST contract', () => {
               sessionId: data.sessionId,
               tokenHash: data.tokenHash,
               nickname: data.nickname ?? null,
+              isCreator: data.isCreator ?? false,
+              leftAt: data.leftAt ?? null,
               createdAt: new Date(),
               updatedAt: new Date(),
             };
             participants.push(participant);
             return Promise.resolve(participant);
           }),
-          findUnique: jest.fn(({ where }: { where: { tokenHash: string } }) =>
-            Promise.resolve(
-              participants.find(
-                (participant) => participant.tokenHash === where.tokenHash,
-              ) ?? null,
-            ),
+          findUnique: jest.fn(
+            ({ where }: { where: { id?: string; tokenHash?: string } }) => {
+              if (where.id) {
+                return Promise.resolve(
+                  participants.find(
+                    (participant) => participant.id === where.id,
+                  ) ?? null,
+                );
+              }
+
+              return Promise.resolve(
+                participants.find(
+                  (participant) => participant.tokenHash === where.tokenHash,
+                ) ?? null,
+              );
+            },
           ),
-          count: jest.fn(({ where }: { where: { sessionId: string } }) =>
+          count: jest.fn(({ where }: { where: { sessionId: string; leftAt?: null } }) =>
             Promise.resolve(
               participants.filter(
-                (participant) => participant.sessionId === where.sessionId,
+                (participant) =>
+                  participant.sessionId === where.sessionId &&
+                  (where.leftAt !== null || participant.leftAt === null),
               ).length,
             ),
           ),
@@ -167,6 +181,7 @@ describe('sessions REST contract', () => {
       participant: {
         id: 'participant-3',
         nickname: 'Chris',
+        isCreator: true,
       },
     });
   });
@@ -176,4 +191,58 @@ describe('sessions REST contract', () => {
 
     await request(httpServer).get('/api/v1/sessions/current').expect(401);
   });
+
+  it('requires a participant token to close a session', async () => {
+    const httpServer = app.getHttpServer() as Server;
+    const createResponse = await request(httpServer)
+      .post('/api/v1/sessions')
+      .send({ nickname: 'Taylor' })
+      .expect(201);
+
+    await request(httpServer)
+      .post(`/api/v1/sessions/${createResponse.body.sessionId}/close`)
+      .expect(401);
+  });
+
+  it('rejects non-creator close and lets the creator close a session', async () => {
+    const httpServer = app.getHttpServer() as Server;
+    const createResponse = await request(httpServer)
+      .post('/api/v1/sessions')
+      .send({ nickname: 'Morgan' })
+      .expect(201);
+    const sessionId = (createResponse.body as { sessionId: string }).sessionId;
+    const creatorCookie = extractFirstCookie(createResponse);
+
+    const joinResponse = await request(httpServer)
+      .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
+      .send({ nickname: 'Riley' })
+      .expect(201);
+    const participantCookie = extractFirstCookie(joinResponse);
+
+    await request(httpServer)
+      .post(`/api/v1/sessions/${createResponse.body.sessionId}/close`)
+      .set('Cookie', participantCookie)
+      .expect(403);
+
+    const closeResponse = await request(httpServer)
+      .post(`/api/v1/sessions/${createResponse.body.sessionId}/close`)
+      .set('Cookie', creatorCookie)
+      .expect(201);
+
+    expect(closeResponse.body).toEqual({ status: SessionStatus.CLOSED });
+    expect(sessions.get(sessionId).status).toBe(SessionStatus.CLOSED);
+  });
 });
+
+function extractFirstCookie(response: request.Response): string {
+  const setCookieHeader: unknown = response.headers['set-cookie'];
+  const participantCookie = Array.isArray(setCookieHeader)
+    ? setCookieHeader[0]
+    : setCookieHeader;
+
+  if (typeof participantCookie !== 'string') {
+    throw new Error('Expected participant cookie to be set');
+  }
+
+  return participantCookie;
+}
