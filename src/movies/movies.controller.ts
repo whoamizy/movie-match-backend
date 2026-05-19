@@ -4,12 +4,17 @@ import { ParticipantTokenGuard } from '../common/guards/participant-token.guard'
 import { ParticipantContext } from '../common/types/participant-context.type';
 import { MoviesService } from './movies.service';
 
-@Controller('sessions/:sessionId/movies')
-@UseGuards(ParticipantTokenGuard)
+@Controller()
 export class MoviesController {
   constructor(private readonly moviesService: MoviesService) {}
 
-  @Get('next')
+  @Get('movies/genres')
+  async genres() {
+    return this.moviesService.getGenres();
+  }
+
+  @Get('sessions/:sessionId/movies/next')
+  @UseGuards(ParticipantTokenGuard)
   async next(
     @Param('sessionId') sessionId: string,
     @CurrentParticipant() participant: ParticipantContext,

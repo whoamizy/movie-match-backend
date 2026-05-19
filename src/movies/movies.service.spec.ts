@@ -36,6 +36,7 @@ describe('MoviesService', () => {
     } as unknown as jest.Mocked<PreferencesRepository>;
     const poiskinoClient = {
       searchMovies: jest.fn(),
+      getGenres: jest.fn(),
     } as unknown as jest.Mocked<PoiskinoClient>;
     const sessionsService = {
       ensureParticipantInSession: jest.fn(),
@@ -57,5 +58,34 @@ describe('MoviesService', () => {
 
     expect(result?.title).toBe('Arrival');
     expect(poiskinoClient.searchMovies.mock.calls).toHaveLength(0);
+  });
+
+  it('returns normalized movie genres', async () => {
+    const moviesRepository = {} as unknown as jest.Mocked<MoviesRepository>;
+    const preferencesRepository =
+      {} as unknown as jest.Mocked<PreferencesRepository>;
+    const poiskinoClient = {
+      getGenres: jest.fn().mockResolvedValue([
+        { name: 'комедия', slug: 'comedy' },
+        { name: ' драма ', slug: ' drama ' },
+        { name: 'комедия', slug: 'duplicate' },
+        { name: '' },
+        { slug: 'empty-name' },
+      ]),
+    } as unknown as jest.Mocked<PoiskinoClient>;
+    const sessionsService = {} as unknown as jest.Mocked<SessionsService>;
+    const service = new MoviesService(
+      moviesRepository,
+      preferencesRepository,
+      poiskinoClient,
+      sessionsService,
+    );
+
+    await expect(service.getGenres()).resolves.toEqual({
+      genres: [
+        { name: 'драма', slug: 'drama' },
+        { name: 'комедия', slug: 'comedy' },
+      ],
+    });
   });
 });

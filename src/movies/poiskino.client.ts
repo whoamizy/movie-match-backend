@@ -21,6 +21,11 @@ export interface ExternalMovie {
   genres?: Array<{ name?: string } | string>;
 }
 
+export interface ExternalGenre {
+  name?: string | null;
+  slug?: string | null;
+}
+
 @Injectable()
 export class PoiskinoClient {
   private readonly logger = new Logger(PoiskinoClient.name);
@@ -94,5 +99,46 @@ export class PoiskinoClient {
       | { docs?: ExternalMovie[] }
       | ExternalMovie[];
     return Array.isArray(payload) ? payload : payload.docs ?? [];
+  }
+
+  async getGenres(): Promise<ExternalGenre[]> {
+    if (!this.config.apiKey) {
+      return [];
+    }
+
+    const url = new URL(
+      '/v1/movie/possible-values-by-field',
+      this.config.baseUrl,
+    );
+    url.searchParams.set('field', 'genres.name');
+
+    const response = await fetch(url, {
+      headers: {
+        'X-API-KEY': this.config.apiKey,
+        accept: 'application/json',
+      },
+    });
+
+    if (!response.ok) {
+      this.logger.warn({
+        message: 'Poiskino genres request failed',
+        status: response.status,
+        url: url.toString(),
+      });
+      return [];
+    }
+
+    const contentType = response.headers.get('content-type') ?? '';
+    if (!contentType.includes('application/json')) {
+      this.logger.warn({
+        message: 'Poiskino genres returned non-JSON response',
+        contentType,
+        url: url.toString(),
+      });
+      return [];
+    }
+
+    const payload = (await response.json()) as ExternalGenre[];
+    return Array.isArray(payload) ? payload : [];
   }
 }

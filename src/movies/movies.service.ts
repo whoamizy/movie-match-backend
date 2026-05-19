@@ -4,9 +4,18 @@ import { MovieCard } from '../common/types/movie-card.type';
 import { ParticipantContext } from '../common/types/participant-context.type';
 import { PreferencesRepository } from '../preferences/preferences.repository';
 import { SessionsService } from '../sessions/sessions.service';
-import { ExternalMovie, PoiskinoClient } from './poiskino.client';
+import { ExternalGenre, ExternalMovie, PoiskinoClient } from './poiskino.client';
 import { MoviesRepository } from './movies.repository';
 import { MovieSearchCriteria } from './types/movie-search-criteria.type';
+
+export interface MovieGenre {
+  name: string;
+  slug: string | null;
+}
+
+export interface MovieGenresResponse {
+  genres: MovieGenre[];
+}
 
 @Injectable()
 export class MoviesService {
@@ -61,6 +70,14 @@ export class MoviesService {
     }
 
     return movie;
+  }
+
+  async getGenres(): Promise<MovieGenresResponse> {
+    const genres = await this.poiskinoClient.getGenres();
+
+    return {
+      genres: this.normalizeGenres(genres),
+    };
   }
 
   toCard(movie: Movie): MovieCard {
@@ -118,6 +135,24 @@ export class MoviesService {
       genres: genres.filter((genre): genre is string => Boolean(genre)),
       payload: JSON.parse(JSON.stringify(movie)) as Prisma.InputJsonValue,
     };
+  }
+
+  private normalizeGenres(genres: ExternalGenre[]): MovieGenre[] {
+    const byName = new Map<string, MovieGenre>();
+
+    for (const genre of genres) {
+      const name = genre.name?.trim();
+      if (!name || byName.has(name)) {
+        continue;
+      }
+
+      const slug = genre.slug?.trim() || null;
+      byName.set(name, { name, slug });
+    }
+
+    return [...byName.values()].sort((a, b) =>
+      a.name.localeCompare(b.name),
+    );
   }
 
   private maxDefined(values: Array<number | null>): number | undefined {
