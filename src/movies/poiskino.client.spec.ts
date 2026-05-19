@@ -12,6 +12,57 @@ describe('PoiskinoClient', () => {
     jest.restoreAllMocks();
   });
 
+  it('limits movie search to movies and cartoons by default', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ docs: [] }), {
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    const client = new PoiskinoClient(config);
+
+    await expect(
+      client.searchMovies({
+        genres: [],
+      }),
+    ).resolves.toEqual([]);
+
+    const url = fetchMock.mock.calls[0]?.[0];
+    expect(url).toBeInstanceOf(URL);
+    expect((url as URL).pathname).toBe('/v1.5/movie');
+    expect((url as URL).searchParams.getAll('type')).toEqual([
+      'movie',
+      'cartoon',
+    ]);
+    expect((url as URL).searchParams.get('limit')).toBe('10');
+  });
+
+  it('keeps search criteria with default movie types', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ docs: [] }), {
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    const client = new PoiskinoClient(config);
+
+    await expect(
+      client.searchMovies({
+        genres: ['драма', 'комедия'],
+        minRating: 7,
+        releaseYearFrom: 2000,
+        releaseYearTo: 2020,
+      }),
+    ).resolves.toEqual([]);
+
+    const url = fetchMock.mock.calls[0]?.[0] as URL;
+    expect(url.searchParams.getAll('type')).toEqual(['movie', 'cartoon']);
+    expect(url.searchParams.getAll('genres.name')).toEqual([
+      'драма',
+      'комедия',
+    ]);
+    expect(url.searchParams.get('rating.kp')).toBe('7-10');
+    expect(url.searchParams.get('year')).toBe('2000-2020');
+  });
+
   it('requests genre possible values by field', async () => {
     const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(
       new Response(JSON.stringify([{ name: 'драма', slug: 'drama' }]), {
