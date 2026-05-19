@@ -3,7 +3,10 @@ import { SessionPreference } from '@prisma/client';
 import { ParticipantContext } from '../common/types/participant-context.type';
 import { SessionsService } from '../sessions/sessions.service';
 import { UpdatePreferencesDto } from './dto/update-preferences.dto';
-import { PreferencesRepository } from './preferences.repository';
+import {
+  PreferencesPersistenceInput,
+  PreferencesRepository,
+} from './preferences.repository';
 
 @Injectable()
 export class PreferencesService {
@@ -24,9 +27,20 @@ export class PreferencesService {
     const preferences = await this.preferencesRepository.upsert(
       sessionId,
       participant.id,
-      dto,
+      this.toPersistenceInput(dto),
     );
 
     return preferences;
+  }
+
+  private toPersistenceInput(
+    dto: UpdatePreferencesDto,
+  ): PreferencesPersistenceInput {
+    return {
+      genres: dto.genres.map((genre) => genre.name),
+      minRating: dto.minRating,
+      releaseYearFrom: dto.releaseYearFrom,
+      releaseYearTo: dto.releaseYearTo,
+    };
   }
 }

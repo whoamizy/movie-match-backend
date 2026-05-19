@@ -2,18 +2,32 @@ import {
   ArrayMaxSize,
   IsArray,
   IsInt,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
   Max,
   Min,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
+
+export class GenrePreferenceDto {
+  @IsString()
+  @IsNotEmpty()
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  slug!: string | null;
+}
 
 export class UpdatePreferencesDto {
   @IsArray()
   @ArrayMaxSize(12)
-  @IsString({ each: true })
-  genres: string[] = [];
+  @ValidateNested({ each: true })
+  @Type(() => GenrePreferenceDto)
+  genres: GenrePreferenceDto[] = [];
 
   @IsOptional()
   @IsNumber()

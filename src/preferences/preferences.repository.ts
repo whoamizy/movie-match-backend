@@ -1,7 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { SessionPreference } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { UpdatePreferencesDto } from './dto/update-preferences.dto';
+
+export interface PreferencesPersistenceInput {
+  genres: string[];
+  minRating?: number;
+  releaseYearFrom?: number;
+  releaseYearTo?: number;
+}
 
 @Injectable()
 export class PreferencesRepository {
@@ -10,7 +16,7 @@ export class PreferencesRepository {
   async upsert(
     sessionId: string,
     participantId: string,
-    dto: UpdatePreferencesDto,
+    dto: PreferencesPersistenceInput,
   ): Promise<SessionPreference> {
     return this.prisma.sessionPreference.upsert({
       where: { participantId },
