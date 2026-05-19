@@ -54,6 +54,8 @@ export class PoiskinoClient {
     url.searchParams.append('selectFields', 'genres');
     url.searchParams.append('notNullFields', 'id');
     url.searchParams.append('notNullFields', 'name');
+    url.searchParams.append('type', 'movie');
+    url.searchParams.append('type', 'cartoon');
 
     if (criteria.genres.length > 0) {
       for (const genre of criteria.genres) {
