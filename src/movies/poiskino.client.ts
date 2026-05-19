@@ -63,9 +63,6 @@ export class PoiskinoClient {
       const to = criteria.releaseYearTo ?? new Date().getFullYear();
       url.searchParams.set('year', `${from}-${to}`);
     }
-    if (criteria.maxDurationMinutes !== undefined) {
-      url.searchParams.set('movieLength', `1-${criteria.maxDurationMinutes}`);
-    }
 
     const response = await fetch(url, {
       headers: {

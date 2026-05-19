@@ -84,10 +84,6 @@ export class MoviesService {
     const minRatingValues = preferences
       .map((item) => item.minRating)
       .filter((value): value is number => value !== null);
-    const maxDurations = preferences
-      .map((item) => item.maxDurationMinutes)
-      .filter((value): value is number => value !== null);
-
     return {
       genres,
       minRating:
@@ -98,8 +94,6 @@ export class MoviesService {
       releaseYearTo: this.minDefined(
         preferences.map((item) => item.releaseYearTo),
       ),
-      maxDurationMinutes:
-        maxDurations.length > 0 ? Math.min(...maxDurations) : undefined,
     };
   }
 

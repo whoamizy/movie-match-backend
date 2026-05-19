@@ -3,5 +3,4 @@ export interface MovieSearchCriteria {
   minRating?: number;
   releaseYearFrom?: number;
   releaseYearTo?: number;
-  maxDurationMinutes?: number;
 }

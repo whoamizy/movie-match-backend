@@ -64,7 +64,6 @@ model SessionPreference {
   minRating          Float?
   releaseYearFrom    Int?
   releaseYearTo      Int?
-  maxDurationMinutes Int?
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 

@@ -276,16 +276,6 @@ Do not require a real Poiskino API key for unit tests. Mock `PoiskinoClient` ins
 
 Do not require a real PostgreSQL database for narrow service tests. Use repository mocks unless the test is explicitly an integration test.
 
-## Postman
-
-The Postman collection is available at:
-
-```text
-postman/MovieMatch.postman_collection.json
-```
-
-Import it into Postman and run the requests in order.
-
 ## Code Style
 
 - Keep files ASCII unless the existing file intentionally uses another charset.

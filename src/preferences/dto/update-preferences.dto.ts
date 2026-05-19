@@ -30,10 +30,4 @@ export class UpdatePreferencesDto {
   @IsInt()
   @Max(2100)
   releaseYearTo?: number;
-
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(600)
-  maxDurationMinutes?: number;
 }

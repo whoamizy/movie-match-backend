@@ -35,9 +35,6 @@ export class MoviesRepository {
               },
             }
           : {}),
-        ...(criteria.maxDurationMinutes !== undefined
-          ? { durationMinutes: { lte: criteria.maxDurationMinutes } }
-          : {}),
       },
       orderBy: [{ rating: 'desc' }, { createdAt: 'desc' }],
     });

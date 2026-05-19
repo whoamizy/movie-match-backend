@@ -31,7 +31,6 @@ describe('MoviesService', () => {
           minRating: 7,
           releaseYearFrom: 2000,
           releaseYearTo: null,
-          maxDurationMinutes: null,
         },
       ]),
     } as unknown as jest.Mocked<PreferencesRepository>;
