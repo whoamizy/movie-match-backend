@@ -15,6 +15,8 @@ describe('sessions REST contract', () => {
   let app: INestApplication;
   const sessions = new Map<string, any>();
   const participants: any[] = [];
+  const sessionPreferences: any[] = [];
+  const matches: any[] = [];
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -106,6 +108,30 @@ describe('sessions REST contract', () => {
             ),
           ),
         },
+        sessionPreference: {
+          findFirst: jest.fn(
+            ({
+              where,
+            }: {
+              where: { sessionId: string; participantId: string };
+            }) =>
+              Promise.resolve(
+                sessionPreferences.find(
+                  (preferences) =>
+                    preferences.sessionId === where.sessionId &&
+                    preferences.participantId === where.participantId,
+                ) ?? null,
+              ),
+          ),
+        },
+        match: {
+          count: jest.fn(({ where }: { where: { sessionId: string } }) =>
+            Promise.resolve(
+              matches.filter((match) => match.sessionId === where.sessionId)
+                .length,
+            ),
+          ),
+        },
       })
       .compile();
 
@@ -191,6 +217,98 @@ describe('sessions REST contract', () => {
     const httpServer = app.getHttpServer() as Server;
 
     await request(httpServer).get('/api/v1/sessions/current').expect(401);
+  });
+
+  it('returns selection state from participant cookie', async () => {
+    const httpServer = app.getHttpServer() as Server;
+    const createResponse = await request(httpServer)
+      .post('/api/v1/sessions')
+      .send({ nickname: 'Casey' })
+      .expect(201);
+    const setCookieHeader: unknown = createResponse.headers['set-cookie'];
+    const participantCookie = Array.isArray(setCookieHeader)
+      ? setCookieHeader[0]
+      : setCookieHeader;
+    if (typeof participantCookie !== 'string') {
+      throw new Error('Expected participant cookie to be set');
+    }
+
+    await request(httpServer)
+      .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
+      .send({ nickname: 'Drew' })
+      .expect(201);
+
+    const filtersResponse = await request(httpServer)
+      .get(
+        `/api/v1/sessions/${createResponse.body.sessionId}/selection-state`,
+      )
+      .set('Cookie', participantCookie)
+      .expect(200);
+
+    expect(filtersResponse.body).toEqual({
+      stage: 'FILTERS',
+      preferences: null,
+    });
+
+    const createdAt = new Date('2026-01-01T00:00:00.000Z');
+    const updatedAt = new Date('2026-01-02T00:00:00.000Z');
+    sessionPreferences.push({
+      id: 'preferences-1',
+      sessionId: createResponse.body.sessionId,
+      participantId: createResponse.body.participant.id,
+      genres: ['drama'],
+      minRating: 7,
+      releaseYearFrom: 2000,
+      releaseYearTo: null,
+      createdAt,
+      updatedAt,
+    });
+
+    const choosingResponse = await request(httpServer)
+      .get(
+        `/api/v1/sessions/${createResponse.body.sessionId}/selection-state`,
+      )
+      .set('Cookie', participantCookie)
+      .expect(200);
+
+    expect(choosingResponse.body).toEqual({
+      stage: 'CHOOSING',
+      preferences: {
+        id: 'preferences-1',
+        sessionId: createResponse.body.sessionId,
+        participantId: createResponse.body.participant.id,
+        genres: ['drama'],
+        minRating: 7,
+        releaseYearFrom: 2000,
+        releaseYearTo: null,
+        createdAt: createdAt.toISOString(),
+        updatedAt: updatedAt.toISOString(),
+      },
+    });
+
+    matches.push({
+      id: 'match-1',
+      sessionId: createResponse.body.sessionId,
+      movieId: 'movie-1',
+      createdAt: new Date(),
+    });
+
+    const matchedResponse = await request(httpServer)
+      .get(
+        `/api/v1/sessions/${createResponse.body.sessionId}/selection-state`,
+      )
+      .set('Cookie', participantCookie)
+      .expect(200);
+
+    expect(matchedResponse.body.stage).toBe('MATCHED');
+  });
+
+  it('rejects selection state requests without participant token', async () => {
+    const httpServer = app.getHttpServer() as Server;
+
+    await request(httpServer)
+      .get('/api/v1/sessions/session-1/selection-state')
+      .expect(401);
   });
 
   it('does not expose the manual close endpoint', async () => {

@@ -71,6 +71,15 @@ export class SessionsController {
     return this.sessionsService.getCurrent(participant);
   }
 
+  @Get(':sessionId/selection-state')
+  @UseGuards(ParticipantTokenGuard)
+  async selectionState(
+    @Param('sessionId') sessionId: string,
+    @CurrentParticipant() participant: ParticipantContext,
+  ) {
+    return this.sessionsService.getSelectionState(sessionId, participant);
+  }
+
   @Post(':sessionId/leave')
   @UseGuards(ParticipantTokenGuard)
   async leave(

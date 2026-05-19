@@ -1,0 +1,20 @@
+import { Injectable } from '@nestjs/common';
+import { SessionPreference } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+
+@Injectable()
+export class SelectionStateRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async findPreferencesByParticipant(
+    sessionId: string,
+    participantId: string,
+  ): Promise<SessionPreference | null> {
+    return this.prisma.sessionPreference.findFirst({
+      where: {
+        sessionId,
+        participantId,
+      },
+    });
+  }
+}

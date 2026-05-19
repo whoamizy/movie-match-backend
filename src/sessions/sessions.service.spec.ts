@@ -4,6 +4,8 @@ import { NotFoundException } from '@nestjs/common';
 import { SessionStatus } from '@prisma/client';
 import { ParticipantsRepository } from '../participants/participants.repository';
 import { ParticipantsService } from '../participants/participants.service';
+import { SelectionStage } from './dto/selection-state-response.dto';
+import { SelectionStateRepository } from './selection-state.repository';
 import { SessionsRepository } from './sessions.repository';
 import { SessionsService } from './sessions.service';
 
@@ -11,6 +13,7 @@ describe('SessionsService', () => {
   let sessionsRepository: jest.Mocked<SessionsRepository>;
   let participantsRepository: jest.Mocked<ParticipantsRepository>;
   let participantsService: jest.Mocked<ParticipantsService>;
+  let selectionStateRepository: jest.Mocked<SelectionStateRepository>;
   let eventEmitter: jest.Mocked<EventEmitter2>;
   let service: SessionsService;
 
@@ -35,6 +38,9 @@ describe('SessionsService', () => {
       createAnonymous: jest.fn(),
       validateToken: jest.fn(),
     } as unknown as jest.Mocked<ParticipantsService>;
+    selectionStateRepository = {
+      findPreferencesByParticipant: jest.fn(),
+    } as unknown as jest.Mocked<SelectionStateRepository>;
     const configService = {
       get: jest.fn().mockReturnValue('http://localhost:3000'),
     } as unknown as ConfigService;
@@ -44,6 +50,7 @@ describe('SessionsService', () => {
       sessionsRepository,
       participantsRepository,
       participantsService,
+      selectionStateRepository,
       configService,
       eventEmitter,
     );
@@ -179,6 +186,232 @@ describe('SessionsService', () => {
         leftAt: null,
       }),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  it('returns waiting selection state when participant is alone', async () => {
+    sessionsRepository.findById.mockResolvedValue({
+      id: 'session-1',
+      inviteCode: 'abc',
+      status: SessionStatus.READY,
+      finalMovieId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.countActiveBySession.mockResolvedValue(1);
+    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue(null);
+
+    const result = await service.getSelectionState('session-1', {
+      id: 'participant-1',
+      sessionId: 'session-1',
+      nickname: null,
+      isCreator: true,
+      leftAt: null,
+    });
+
+    expect(result).toEqual({
+      stage: SelectionStage.WAITING,
+      preferences: null,
+    });
+  });
+
+  it('returns waiting selection state when session is not ready', async () => {
+    sessionsRepository.findById.mockResolvedValue({
+      id: 'session-1',
+      inviteCode: 'abc',
+      status: SessionStatus.WAITING,
+      finalMovieId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.countActiveBySession.mockResolvedValue(2);
+    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue(null);
+
+    const result = await service.getSelectionState('session-1', {
+      id: 'participant-1',
+      sessionId: 'session-1',
+      nickname: null,
+      isCreator: true,
+      leftAt: null,
+    });
+
+    expect(result).toEqual({
+      stage: SelectionStage.WAITING,
+      preferences: null,
+    });
+  });
+
+  it('returns filters selection state when preferences are missing', async () => {
+    sessionsRepository.findById.mockResolvedValue({
+      id: 'session-1',
+      inviteCode: 'abc',
+      status: SessionStatus.READY,
+      finalMovieId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.countActiveBySession.mockResolvedValue(2);
+    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue(null);
+
+    const result = await service.getSelectionState('session-1', {
+      id: 'participant-1',
+      sessionId: 'session-1',
+      nickname: null,
+      isCreator: true,
+      leftAt: null,
+    });
+
+    expect(result).toEqual({
+      stage: SelectionStage.FILTERS,
+      preferences: null,
+    });
+  });
+
+  it('returns choosing selection state when preferences exist without matches', async () => {
+    const createdAt = new Date('2026-01-01T00:00:00.000Z');
+    const updatedAt = new Date('2026-01-02T00:00:00.000Z');
+    sessionsRepository.findById.mockResolvedValue({
+      id: 'session-1',
+      inviteCode: 'abc',
+      status: SessionStatus.READY,
+      finalMovieId: null,
+      createdAt,
+      updatedAt,
+    });
+    participantsRepository.countActiveBySession.mockResolvedValue(2);
+    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue({
+      id: 'preferences-1',
+      sessionId: 'session-1',
+      participantId: 'participant-1',
+      genres: ['drama'],
+      minRating: 7,
+      releaseYearFrom: null,
+      releaseYearTo: 2026,
+      maxDurationMinutes: null,
+      createdAt,
+      updatedAt,
+    });
+    sessionsRepository.countMatches.mockResolvedValue(0);
+
+    const result = await service.getSelectionState('session-1', {
+      id: 'participant-1',
+      sessionId: 'session-1',
+      nickname: null,
+      isCreator: true,
+      leftAt: null,
+    });
+
+    expect(result).toEqual({
+      stage: SelectionStage.CHOOSING,
+      preferences: {
+        id: 'preferences-1',
+        sessionId: 'session-1',
+        participantId: 'participant-1',
+        genres: ['drama'],
+        minRating: 7,
+        releaseYearFrom: null,
+        releaseYearTo: 2026,
+        createdAt: createdAt.toISOString(),
+        updatedAt: updatedAt.toISOString(),
+      },
+    });
+  });
+
+  it('returns matched selection state when a match exists', async () => {
+    const now = new Date('2026-01-01T00:00:00.000Z');
+    sessionsRepository.findById.mockResolvedValue({
+      id: 'session-1',
+      inviteCode: 'abc',
+      status: SessionStatus.READY,
+      finalMovieId: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    participantsRepository.countActiveBySession.mockResolvedValue(2);
+    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue({
+      id: 'preferences-1',
+      sessionId: 'session-1',
+      participantId: 'participant-1',
+      genres: [],
+      minRating: null,
+      releaseYearFrom: null,
+      releaseYearTo: null,
+      maxDurationMinutes: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+    sessionsRepository.countMatches.mockResolvedValue(1);
+
+    const result = await service.getSelectionState('session-1', {
+      id: 'participant-1',
+      sessionId: 'session-1',
+      nickname: null,
+      isCreator: true,
+      leftAt: null,
+    });
+
+    expect(result.stage).toBe(SelectionStage.MATCHED);
+  });
+
+  it('returns finished selection state before matched for completed sessions', async () => {
+    const now = new Date('2026-01-01T00:00:00.000Z');
+    sessionsRepository.findById.mockResolvedValue({
+      id: 'session-1',
+      inviteCode: 'abc',
+      status: SessionStatus.COMPLETED,
+      finalMovieId: 'movie-1',
+      createdAt: now,
+      updatedAt: now,
+    });
+    participantsRepository.countActiveBySession.mockResolvedValue(2);
+    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue({
+      id: 'preferences-1',
+      sessionId: 'session-1',
+      participantId: 'participant-1',
+      genres: [],
+      minRating: null,
+      releaseYearFrom: null,
+      releaseYearTo: null,
+      maxDurationMinutes: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const result = await service.getSelectionState('session-1', {
+      id: 'participant-1',
+      sessionId: 'session-1',
+      nickname: null,
+      isCreator: true,
+      leftAt: null,
+    });
+
+    expect(result.stage).toBe(SelectionStage.FINISHED);
+    expect(sessionsRepository.countMatches.mock.calls).toHaveLength(0);
+  });
+
+  it('returns finished selection state for closed sessions', async () => {
+    sessionsRepository.findById.mockResolvedValue({
+      id: 'session-1',
+      inviteCode: 'abc',
+      status: SessionStatus.CLOSED,
+      finalMovieId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.countActiveBySession.mockResolvedValue(0);
+    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue(null);
+
+    const result = await service.getSelectionState('session-1', {
+      id: 'participant-1',
+      sessionId: 'session-1',
+      nickname: null,
+      isCreator: true,
+      leftAt: null,
+    });
+
+    expect(result).toEqual({
+      stage: SelectionStage.FINISHED,
+      preferences: null,
+    });
   });
 
   it('keeps a waiting session open and schedules close when the last active participant leaves', async () => {

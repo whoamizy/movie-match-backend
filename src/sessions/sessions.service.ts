@@ -14,6 +14,11 @@ import { ParticipantsService } from '../participants/participants.service';
 import { CreateSessionDto } from './dto/create-session.dto';
 import { JoinSessionDto } from './dto/join-session.dto';
 import {
+  SelectionPreferencesResponse,
+  SelectionStage,
+  SelectionStateResponse,
+} from './dto/selection-state-response.dto';
+import {
   AuthenticatedSessionResponse,
   SessionResponse,
 } from './dto/session-response.dto';
@@ -25,6 +30,7 @@ import {
   SESSION_UPDATED_EVENT,
   SessionUpdatedEvent,
 } from './events/session-updated.event';
+import { SelectionStateRepository } from './selection-state.repository';
 import { SessionsRepository } from './sessions.repository';
 
 @Injectable()
@@ -36,6 +42,7 @@ export class SessionsService implements OnModuleDestroy {
     private readonly sessionsRepository: SessionsRepository,
     private readonly participantsRepository: ParticipantsRepository,
     private readonly participantsService: ParticipantsService,
+    private readonly selectionStateRepository: SelectionStateRepository,
     private readonly configService: ConfigService,
     private readonly eventEmitter: EventEmitter2,
   ) {}
@@ -175,6 +182,68 @@ export class SessionsService implements OnModuleDestroy {
     return {
       status: session.status,
       participantsCount,
+    };
+  }
+
+  async getSelectionState(
+    sessionId: string,
+    participant: ParticipantContext,
+  ): Promise<SelectionStateResponse> {
+    if (sessionId !== participant.sessionId) {
+      throw new NotFoundException('Session not found for participant');
+    }
+
+    const session = await this.sessionsRepository.findById(sessionId);
+    if (!session) {
+      throw new NotFoundException('Session not found');
+    }
+
+    const [participantsCount, preferences] = await Promise.all([
+      this.participantsRepository.countActiveBySession(sessionId),
+      this.selectionStateRepository.findPreferencesByParticipant(
+        sessionId,
+        participant.id,
+      ),
+    ]);
+
+    if (
+      session.status === SessionStatus.COMPLETED ||
+      session.status === SessionStatus.CLOSED
+    ) {
+      return {
+        stage: SelectionStage.FINISHED,
+        preferences: preferences
+          ? this.buildSelectionPreferencesResponse(preferences)
+          : null,
+      };
+    }
+
+    if (
+      participantsCount < 2 ||
+      (session.status !== SessionStatus.READY &&
+        session.status !== SessionStatus.IN_PROGRESS)
+    ) {
+      return {
+        stage: SelectionStage.WAITING,
+        preferences: preferences
+          ? this.buildSelectionPreferencesResponse(preferences)
+          : null,
+      };
+    }
+
+    if (!preferences) {
+      return {
+        stage: SelectionStage.FILTERS,
+        preferences: null,
+      };
+    }
+
+    const matchesCount = await this.sessionsRepository.countMatches(sessionId);
+
+    return {
+      stage:
+        matchesCount > 0 ? SelectionStage.MATCHED : SelectionStage.CHOOSING,
+      preferences: this.buildSelectionPreferencesResponse(preferences),
     };
   }
 
@@ -433,6 +502,30 @@ export class SessionsService implements OnModuleDestroy {
         nickname: participant.nickname,
         isCreator: participant.isCreator,
       },
+    };
+  }
+
+  private buildSelectionPreferencesResponse(preferences: {
+    id: string;
+    sessionId: string;
+    participantId: string;
+    genres: string[];
+    minRating: number | null;
+    releaseYearFrom: number | null;
+    releaseYearTo: number | null;
+    createdAt: Date;
+    updatedAt: Date;
+  }): SelectionPreferencesResponse {
+    return {
+      id: preferences.id,
+      sessionId: preferences.sessionId,
+      participantId: preferences.participantId,
+      genres: preferences.genres,
+      minRating: preferences.minRating,
+      releaseYearFrom: preferences.releaseYearFrom,
+      releaseYearTo: preferences.releaseYearTo,
+      createdAt: preferences.createdAt.toISOString(),
+      updatedAt: preferences.updatedAt.toISOString(),
     };
   }
 }
