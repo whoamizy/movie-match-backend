@@ -2,20 +2,9 @@ import { PARTICIPANT_TOKEN_COOKIE_NAME } from './participant-token-cookie';
 
 export type TokenHeaders = Record<string, string | string[] | undefined>;
 
-export function extractParticipantTokenFromHeaders(
+export function extractParticipantTokenFromCookieHeader(
   headers: TokenHeaders,
 ): string | undefined {
-  const authorization = firstHeaderValue(headers.authorization);
-
-  if (authorization?.startsWith('Bearer ')) {
-    return authorization.slice('Bearer '.length);
-  }
-
-  const headerToken = firstHeaderValue(headers['x-participant-token']);
-  if (headerToken) {
-    return headerToken;
-  }
-
   return extractCookieValue(
     firstHeaderValue(headers.cookie),
     PARTICIPANT_TOKEN_COOKIE_NAME,

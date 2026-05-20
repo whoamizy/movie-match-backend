@@ -562,7 +562,7 @@ export class SessionsService implements OnModuleDestroy {
     id: string;
     sessionId: string;
     participantId: string;
-    genres: string[];
+    genreIds: number[];
     minRating: number | null;
     releaseYearFrom: number | null;
     releaseYearTo: number | null;
@@ -573,7 +573,7 @@ export class SessionsService implements OnModuleDestroy {
       id: preferences.id,
       sessionId: preferences.sessionId,
       participantId: preferences.participantId,
-      genres: preferences.genres,
+      genreIds: preferences.genreIds,
       minRating: preferences.minRating,
       releaseYearFrom: preferences.releaseYearFrom,
       releaseYearTo: preferences.releaseYearTo,

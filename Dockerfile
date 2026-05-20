@@ -18,7 +18,7 @@ COPY . .
 
 EXPOSE 3000
 
-CMD ["sh", "-c", "npx prisma db push && npm run start:dev"]
+CMD ["sh", "-c", "npx prisma db push --accept-data-loss && npm run start:dev"]
 
 FROM deps AS build
 

@@ -6,12 +6,12 @@ import { SessionsModule } from '../sessions/sessions.module';
 import { MoviesController } from './movies.controller';
 import { MoviesRepository } from './movies.repository';
 import { MoviesService } from './movies.service';
-import { PoiskinoClient } from './poiskino.client';
+import { TmdbClient } from './tmdb.client';
 
 @Module({
   imports: [ParticipantsModule, PreferencesModule, SessionsModule],
   controllers: [MoviesController],
-  providers: [ParticipantTokenGuard, MoviesRepository, MoviesService, PoiskinoClient],
+  providers: [ParticipantTokenGuard, MoviesRepository, MoviesService, TmdbClient],
   exports: [MoviesRepository, MoviesService],
 })
 export class MoviesModule {}

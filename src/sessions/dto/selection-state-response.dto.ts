@@ -11,7 +11,7 @@ export interface SelectionPreferencesResponse {
   id: string;
   sessionId: string;
   participantId: string;
-  genres: string[];
+  genreIds: number[];
   minRating: number | null;
   releaseYearFrom: number | null;
   releaseYearTo: number | null;

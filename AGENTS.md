@@ -10,7 +10,7 @@ Core stack:
 - Socket.io
 - Prisma
 - PostgreSQL
-- Poiskino API integration
+- TMDB API integration
 
 ## Common Commands
 
@@ -78,8 +78,14 @@ Copy `.env.example` to `.env` before local development.
 Required variables:
 
 - `DATABASE_URL`
-- `POISKINO_API_BASE_URL`
-- `POISKINO_API_KEY`
+- `TMDB_ACCESS_TOKEN` for live TMDB data
+
+Optional variables:
+
+- `TMDB_API_BASE_URL` defaults to `https://api.themoviedb.org`
+- `TMDB_LANGUAGE` defaults to `ru-RU`
+
+`TMDB_ACCESS_TOKEN` may be empty in tests or local flows that mock `TmdbClient`; live genre/movie requests return empty data without it.
 
 Default API base path:
 
@@ -121,6 +127,7 @@ npm run start:dev
 ```
 
 This is intentionally dev-friendly because this repository may not have committed Prisma migration files yet. For production-like deployment, prefer committed migrations and `prisma migrate deploy`.
+The dev container accepts Prisma data-loss prompts automatically when pushing schema changes, so reset or back up local Docker data before changing persisted schemas you care about.
 
 Docker database URL used inside the backend container:
 
@@ -174,7 +181,7 @@ Current feature modules:
 - `sessions`: room creation, invite code/link, joining, final movie selection
 - `participants`: anonymous participants and token validation
 - `preferences`: MVP movie filters
-- `movies`: Poiskino API client, movie normalization, PostgreSQL cache
+- `movies`: TMDB API client, movie normalization, genre caching, PostgreSQL movie cache
 - `swipes`: like/dislike actions
 - `matches`: match detection and listing
 - `realtime`: Socket.io gateway and event listeners
@@ -200,17 +207,13 @@ The realtime gateway should react to domain events instead of being called direc
 
 MVP uses anonymous participants, not user accounts.
 
-HTTP requests requiring a participant identity accept either:
+HTTP requests requiring a participant identity accept only the browser cookie set by session create/join:
 
 ```text
-Authorization: Bearer <participantToken>
+participantToken=<participantToken>
 ```
 
-or:
-
-```text
-x-participant-token: <participantToken>
-```
+Session creation and join endpoints set the participant token in an HTTP-only cookie for browser clients. Frontend HTTP requests must include credentials, for example `credentials: 'include'`.
 
 Socket.io clients connect to namespace:
 
@@ -218,17 +221,27 @@ Socket.io clients connect to namespace:
 /sessions
 ```
 
-and should pass:
-
-```json
-{
-  "participantToken": "..."
-}
-```
+and must rely on the same cookie. Socket.io clients should connect with `withCredentials: true`.
 
 Only `tokenHash` is stored in the database. Never persist or log raw participant tokens.
 
 ## Public REST Flow
+
+List TMDB movie genres:
+
+```text
+GET /api/v1/movies/genres
+```
+
+The genres response shape is:
+
+```json
+{
+  "genres": [{ "id": 18, "name": "драма" }]
+}
+```
+
+Genre IDs are TMDB numeric IDs. Preferences should send `genreIds`, not genre objects or slugs.
 
 Create a room:
 
@@ -242,10 +255,33 @@ Join a room:
 POST /api/v1/sessions/:inviteCode/join
 ```
 
+Get the current session for the authenticated participant:
+
+```text
+GET /api/v1/sessions/current
+```
+
+Get selection readiness and participant preferences:
+
+```text
+GET /api/v1/sessions/:sessionId/selection-state
+```
+
 Update preferences:
 
 ```text
 PATCH /api/v1/sessions/:sessionId/preferences
+```
+
+Preference payloads use this MVP shape:
+
+```json
+{
+  "genreIds": [18, 35],
+  "minRating": 7,
+  "releaseYearFrom": 1990,
+  "releaseYearTo": 2026
+}
 ```
 
 Get next movie:
@@ -266,13 +302,19 @@ List matches:
 GET /api/v1/sessions/:sessionId/matches
 ```
 
+Leave a room:
+
+```text
+POST /api/v1/sessions/:sessionId/leave
+```
+
 ## Testing Notes
 
 Unit tests should mock repositories and external clients.
 
 E2E tests may need permission to open a temporary local port when run inside sandboxed environments.
 
-Do not require a real Poiskino API key for unit tests. Mock `PoiskinoClient` instead.
+Do not require a real TMDB access token for unit tests. Mock `TmdbClient` instead.
 
 Do not require a real PostgreSQL database for narrow service tests. Use repository mocks unless the test is explicitly an integration test.
 

@@ -1,62 +1,33 @@
 import { MoviesRepository } from './movies.repository';
 import { MoviesService } from './movies.service';
-import { PoiskinoClient } from './poiskino.client';
-import { PreferencesRepository } from '../preferences/preferences.repository';
+import { TmdbClient } from './tmdb.client';
 import { SessionsService } from '../sessions/sessions.service';
 
 describe('MoviesService', () => {
-  it('returns next cached movie for participant', async () => {
-    const movie = {
-      id: 'movie-1',
-      poiskinoId: 'pk-1',
-      title: 'Arrival',
-      originalTitle: 'Arrival',
-      description: null,
-      posterUrl: null,
-      rating: 7.9,
-      releaseYear: 2016,
-      durationMinutes: 116,
-      genres: ['sci-fi'],
-      payload: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    };
-    const moviesRepository = {
-      findNextForParticipant: jest.fn().mockResolvedValue(movie),
-    } as unknown as jest.Mocked<MoviesRepository>;
-    const preferencesRepository = {
-      findBySession: jest.fn().mockResolvedValue([
-        {
-          genres: ['sci-fi'],
-          minRating: 7,
-          releaseYearFrom: 2000,
-          releaseYearTo: null,
-        },
-      ]),
-    } as unknown as jest.Mocked<PreferencesRepository>;
-    const poiskinoClient = {
-      searchMovies: jest.fn(),
+  it('returns not implemented for next movie after selection is ready', async () => {
+    const moviesRepository = {} as unknown as jest.Mocked<MoviesRepository>;
+    const tmdbClient = {
       getGenres: jest.fn(),
-    } as unknown as jest.Mocked<PoiskinoClient>;
+    } as unknown as jest.Mocked<TmdbClient>;
     const sessionsService = {
       ensureSelectionReady: jest.fn(),
     } as unknown as jest.Mocked<SessionsService>;
     const service = new MoviesService(
       moviesRepository,
-      preferencesRepository,
-      poiskinoClient,
+      tmdbClient,
       sessionsService,
     );
 
-    const result = await service.getNextMovie('session-1', {
-      id: 'participant-1',
-      sessionId: 'session-1',
-      nickname: null,
-      isCreator: false,
-      leftAt: null,
-    });
+    await expect(
+      service.getNextMovie('session-1', {
+        id: 'participant-1',
+        sessionId: 'session-1',
+        nickname: null,
+        isCreator: false,
+        leftAt: null,
+      }),
+    ).rejects.toThrow('Movie loading is not implemented for TMDB yet');
 
-    expect(result?.title).toBe('Arrival');
     expect(sessionsService.ensureSelectionReady.mock.calls[0]).toEqual([
       'session-1',
       {
@@ -67,20 +38,13 @@ describe('MoviesService', () => {
         leftAt: null,
       },
     ]);
-    expect(poiskinoClient.searchMovies.mock.calls).toHaveLength(0);
   });
 
   it('does not fetch a movie until selection is ready', async () => {
-    const moviesRepository = {
-      findNextForParticipant: jest.fn(),
-    } as unknown as jest.Mocked<MoviesRepository>;
-    const preferencesRepository = {
-      findBySession: jest.fn(),
-    } as unknown as jest.Mocked<PreferencesRepository>;
-    const poiskinoClient = {
-      searchMovies: jest.fn(),
+    const moviesRepository = {} as unknown as jest.Mocked<MoviesRepository>;
+    const tmdbClient = {
       getGenres: jest.fn(),
-    } as unknown as jest.Mocked<PoiskinoClient>;
+    } as unknown as jest.Mocked<TmdbClient>;
     const sessionsService = {
       ensureSelectionReady: jest
         .fn()
@@ -90,8 +54,7 @@ describe('MoviesService', () => {
     } as unknown as jest.Mocked<SessionsService>;
     const service = new MoviesService(
       moviesRepository,
-      preferencesRepository,
-      poiskinoClient,
+      tmdbClient,
       sessionsService,
     );
 
@@ -104,38 +67,54 @@ describe('MoviesService', () => {
         leftAt: null,
       }),
     ).rejects.toThrow('Waiting for both participants to set preferences');
-
-    expect(preferencesRepository.findBySession.mock.calls).toHaveLength(0);
-    expect(moviesRepository.findNextForParticipant.mock.calls).toHaveLength(0);
-    expect(poiskinoClient.searchMovies.mock.calls).toHaveLength(0);
   });
 
   it('returns normalized movie genres', async () => {
     const moviesRepository = {} as unknown as jest.Mocked<MoviesRepository>;
-    const preferencesRepository =
-      {} as unknown as jest.Mocked<PreferencesRepository>;
-    const poiskinoClient = {
+    const tmdbClient = {
       getGenres: jest.fn().mockResolvedValue([
-        { name: 'комедия', slug: 'comedy' },
-        { name: ' драма ', slug: ' drama ' },
-        { name: 'комедия', slug: 'duplicate' },
-        { name: '' },
-        { slug: 'empty-name' },
+        { id: 35, name: 'комедия' },
+        { id: 18, name: ' драма ' },
+        { id: 35, name: 'duplicate' },
+        { id: 1, name: '' },
+        { name: 'empty-id' },
       ]),
-    } as unknown as jest.Mocked<PoiskinoClient>;
+    } as unknown as jest.Mocked<TmdbClient>;
     const sessionsService = {} as unknown as jest.Mocked<SessionsService>;
     const service = new MoviesService(
       moviesRepository,
-      preferencesRepository,
-      poiskinoClient,
+      tmdbClient,
       sessionsService,
     );
 
     await expect(service.getGenres()).resolves.toEqual({
       genres: [
-        { name: 'драма', slug: 'drama' },
-        { name: 'комедия', slug: 'comedy' },
+        { id: 18, name: 'драма' },
+        { id: 35, name: 'комедия' },
       ],
     });
+  });
+
+  it('caches movie genres between requests', async () => {
+    const moviesRepository = {} as unknown as jest.Mocked<MoviesRepository>;
+    const getGenres = jest.fn().mockResolvedValue([{ id: 18, name: 'драма' }]);
+    const tmdbClient = {
+      getGenres,
+    } as unknown as jest.Mocked<TmdbClient>;
+    const sessionsService = {} as unknown as jest.Mocked<SessionsService>;
+    const service = new MoviesService(
+      moviesRepository,
+      tmdbClient,
+      sessionsService,
+    );
+
+    await expect(service.getGenres()).resolves.toEqual({
+      genres: [{ id: 18, name: 'драма' }],
+    });
+    await expect(service.getGenres()).resolves.toEqual({
+      genres: [{ id: 18, name: 'драма' }],
+    });
+
+    expect(getGenres).toHaveBeenCalledTimes(1);
   });
 });

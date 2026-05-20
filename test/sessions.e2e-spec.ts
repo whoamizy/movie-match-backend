@@ -233,6 +233,20 @@ describe('sessions REST contract', () => {
     await request(httpServer).get('/api/v1/sessions/current').expect(401);
   });
 
+  it('rejects current session requests with header-only participant tokens', async () => {
+    const httpServer = app.getHttpServer() as Server;
+
+    await request(httpServer)
+      .get('/api/v1/sessions/current')
+      .set('Authorization', 'Bearer participant-token')
+      .expect(401);
+
+    await request(httpServer)
+      .get('/api/v1/sessions/current')
+      .set('x-participant-token', 'participant-token')
+      .expect(401);
+  });
+
   it('returns selection state from participant cookie', async () => {
     const httpServer = app.getHttpServer() as Server;
     const createResponse = await request(httpServer)
@@ -270,7 +284,7 @@ describe('sessions REST contract', () => {
       id: 'preferences-1',
       sessionId: createResponse.body.sessionId,
       participantId: createResponse.body.participant.id,
-      genres: ['drama'],
+      genreIds: [18],
       minRating: 7,
       releaseYearFrom: 2000,
       releaseYearTo: null,
@@ -291,7 +305,7 @@ describe('sessions REST contract', () => {
         id: 'preferences-1',
         sessionId: createResponse.body.sessionId,
         participantId: createResponse.body.participant.id,
-        genres: ['drama'],
+        genreIds: [18],
         minRating: 7,
         releaseYearFrom: 2000,
         releaseYearTo: null,
@@ -304,7 +318,7 @@ describe('sessions REST contract', () => {
       id: 'preferences-2',
       sessionId: createResponse.body.sessionId,
       participantId: joinResponse.body.participant.id,
-      genres: ['drama'],
+      genreIds: [18],
       minRating: 7,
       releaseYearFrom: 2000,
       releaseYearTo: null,

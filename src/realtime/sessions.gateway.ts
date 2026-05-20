@@ -10,7 +10,7 @@ import {
 import { OnEvent } from '@nestjs/event-emitter';
 import { SessionStatus } from '@prisma/client';
 import { Server, Socket } from 'socket.io';
-import { extractParticipantTokenFromHeaders } from '../common/auth/participant-token.extractor';
+import { extractParticipantTokenFromCookieHeader } from '../common/auth/participant-token.extractor';
 import { ParticipantContext } from '../common/types/participant-context.type';
 import {
   MATCH_CREATED_EVENT,
@@ -45,7 +45,6 @@ import {
 import { SwipesService } from '../swipes/swipes.service';
 import {
   FinalSelectPayload,
-  JoinSessionPayload,
   ParticipantJoinedPayload,
   ParticipantLeftPayload,
   PreferencesUpdatedPayload,
@@ -107,10 +106,15 @@ export class SessionsGateway
   @SubscribeMessage('session:join')
   async join(
     @ConnectedSocket() client: AuthedSocket,
-    @MessageBody() payload: JoinSessionPayload,
   ): Promise<ParticipantContext> {
+    const token = this.extractToken(client);
+    if (!token) {
+      client.disconnect(true);
+      throw new Error('Socket is not authenticated');
+    }
+
     const tokenParticipant = await this.participantsService.validateToken(
-      payload.participantToken,
+      token,
     );
     const participant = await this.sessionsService.rejoin(tokenParticipant);
     client.data.participant = participant;
@@ -283,12 +287,7 @@ export class SessionsGateway
   }
 
   private extractToken(client: Socket): string | undefined {
-    const authToken = client.handshake.auth?.participantToken;
-    if (typeof authToken === 'string') {
-      return authToken;
-    }
-
-    return extractParticipantTokenFromHeaders(client.handshake.headers);
+    return extractParticipantTokenFromCookieHeader(client.handshake.headers);
   }
 
   private registerParticipantSocket(
