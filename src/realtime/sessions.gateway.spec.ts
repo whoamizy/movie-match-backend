@@ -191,6 +191,28 @@ describe('SessionsGateway', () => {
     expect(client.join).not.toHaveBeenCalled();
   });
 
+  it('broadcasts preferences updates and selection readiness', () => {
+    const roomEmit = jest.fn();
+    const serverTo = jest.fn().mockReturnValue({
+      emit: roomEmit,
+    });
+    gateway['server'] = {
+      to: serverTo,
+    } as any;
+
+    gateway.handlePreferencesUpdated({
+      sessionId: 'session-1',
+      participantId: 'participant-1',
+    });
+    gateway.handleSelectionReady({ sessionId: 'session-1' });
+
+    expect(serverTo).toHaveBeenCalledWith('session-1');
+    expect(roomEmit).toHaveBeenCalledWith('preferences:updated', {
+      participantId: 'participant-1',
+    });
+    expect(roomEmit).toHaveBeenCalledWith('selection:ready');
+  });
+
   function createSocket(options?: {
     cookie?: string;
     roomEmit?: jest.Mock;

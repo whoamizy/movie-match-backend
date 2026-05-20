@@ -238,6 +238,17 @@ export class SessionsService implements OnModuleDestroy {
       };
     }
 
+    const activePreferencesCount =
+      await this.selectionStateRepository.countActiveParticipantsWithPreferences(
+        sessionId,
+      );
+    if (activePreferencesCount < participantsCount) {
+      return {
+        stage: SelectionStage.WAITING_PARTNER_FILTERS,
+        preferences: this.buildSelectionPreferencesResponse(preferences),
+      };
+    }
+
     const matchesCount = await this.sessionsRepository.countMatches(sessionId);
 
     return {
@@ -274,6 +285,48 @@ export class SessionsService implements OnModuleDestroy {
     ) {
       throw new ConflictException('Participant has left the session');
     }
+  }
+
+  async ensureSelectionReady(
+    sessionId: string,
+    participant: ParticipantContext,
+  ): Promise<void> {
+    await this.ensureParticipantInSession(sessionId, participant);
+
+    const selectionState = await this.getSelectionState(sessionId, participant);
+    if (
+      selectionState.stage === SelectionStage.CHOOSING ||
+      selectionState.stage === SelectionStage.MATCHED
+    ) {
+      return;
+    }
+
+    throw new ConflictException(
+      'Waiting for both participants to set preferences',
+    );
+  }
+
+  async isSelectionReady(sessionId: string): Promise<boolean> {
+    const session = await this.sessionsRepository.findById(sessionId);
+    if (!session) {
+      throw new NotFoundException('Session not found');
+    }
+
+    if (
+      session.status !== SessionStatus.READY &&
+      session.status !== SessionStatus.IN_PROGRESS
+    ) {
+      return false;
+    }
+
+    const [participantsCount, activePreferencesCount] = await Promise.all([
+      this.participantsRepository.countActiveBySession(sessionId),
+      this.selectionStateRepository.countActiveParticipantsWithPreferences(
+        sessionId,
+      ),
+    ]);
+
+    return participantsCount >= 2 && activePreferencesCount >= participantsCount;
   }
 
   async selectFinalMovie(

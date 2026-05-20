@@ -39,7 +39,7 @@ describe('MoviesService', () => {
       getGenres: jest.fn(),
     } as unknown as jest.Mocked<PoiskinoClient>;
     const sessionsService = {
-      ensureParticipantInSession: jest.fn(),
+      ensureSelectionReady: jest.fn(),
     } as unknown as jest.Mocked<SessionsService>;
     const service = new MoviesService(
       moviesRepository,
@@ -57,6 +57,56 @@ describe('MoviesService', () => {
     });
 
     expect(result?.title).toBe('Arrival');
+    expect(sessionsService.ensureSelectionReady.mock.calls[0]).toEqual([
+      'session-1',
+      {
+        id: 'participant-1',
+        sessionId: 'session-1',
+        nickname: null,
+        isCreator: false,
+        leftAt: null,
+      },
+    ]);
+    expect(poiskinoClient.searchMovies.mock.calls).toHaveLength(0);
+  });
+
+  it('does not fetch a movie until selection is ready', async () => {
+    const moviesRepository = {
+      findNextForParticipant: jest.fn(),
+    } as unknown as jest.Mocked<MoviesRepository>;
+    const preferencesRepository = {
+      findBySession: jest.fn(),
+    } as unknown as jest.Mocked<PreferencesRepository>;
+    const poiskinoClient = {
+      searchMovies: jest.fn(),
+      getGenres: jest.fn(),
+    } as unknown as jest.Mocked<PoiskinoClient>;
+    const sessionsService = {
+      ensureSelectionReady: jest
+        .fn()
+        .mockRejectedValue(
+          new Error('Waiting for both participants to set preferences'),
+        ),
+    } as unknown as jest.Mocked<SessionsService>;
+    const service = new MoviesService(
+      moviesRepository,
+      preferencesRepository,
+      poiskinoClient,
+      sessionsService,
+    );
+
+    await expect(
+      service.getNextMovie('session-1', {
+        id: 'participant-1',
+        sessionId: 'session-1',
+        nickname: null,
+        isCreator: false,
+        leftAt: null,
+      }),
+    ).rejects.toThrow('Waiting for both participants to set preferences');
+
+    expect(preferencesRepository.findBySession.mock.calls).toHaveLength(0);
+    expect(moviesRepository.findNextForParticipant.mock.calls).toHaveLength(0);
     expect(poiskinoClient.searchMovies.mock.calls).toHaveLength(0);
   });
 

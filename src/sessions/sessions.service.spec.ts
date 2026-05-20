@@ -40,6 +40,7 @@ describe('SessionsService', () => {
     } as unknown as jest.Mocked<ParticipantsService>;
     selectionStateRepository = {
       findPreferencesByParticipant: jest.fn(),
+      countActiveParticipantsWithPreferences: jest.fn(),
     } as unknown as jest.Mocked<SelectionStateRepository>;
     const configService = {
       get: jest.fn().mockReturnValue('http://localhost:3000'),
@@ -290,6 +291,9 @@ describe('SessionsService', () => {
       createdAt,
       updatedAt,
     });
+    selectionStateRepository.countActiveParticipantsWithPreferences.mockResolvedValue(
+      2,
+    );
     sessionsRepository.countMatches.mockResolvedValue(0);
 
     const result = await service.getSelectionState('session-1', {
@@ -316,6 +320,59 @@ describe('SessionsService', () => {
     });
   });
 
+  it('returns waiting partner filters state when only current participant has preferences', async () => {
+    const createdAt = new Date('2026-01-01T00:00:00.000Z');
+    const updatedAt = new Date('2026-01-02T00:00:00.000Z');
+    sessionsRepository.findById.mockResolvedValue({
+      id: 'session-1',
+      inviteCode: 'abc',
+      status: SessionStatus.READY,
+      finalMovieId: null,
+      createdAt,
+      updatedAt,
+    });
+    participantsRepository.countActiveBySession.mockResolvedValue(2);
+    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue({
+      id: 'preferences-1',
+      sessionId: 'session-1',
+      participantId: 'participant-1',
+      genres: ['drama'],
+      minRating: 7,
+      releaseYearFrom: null,
+      releaseYearTo: 2026,
+      maxDurationMinutes: null,
+      createdAt,
+      updatedAt,
+    });
+    selectionStateRepository.countActiveParticipantsWithPreferences.mockResolvedValue(
+      1,
+    );
+
+    const result = await service.getSelectionState('session-1', {
+      id: 'participant-1',
+      sessionId: 'session-1',
+      nickname: null,
+      isCreator: true,
+      leftAt: null,
+    });
+
+    expect(result).toEqual({
+      stage: SelectionStage.WAITING_PARTNER_FILTERS,
+      preferences: {
+        id: 'preferences-1',
+        sessionId: 'session-1',
+        participantId: 'participant-1',
+        genres: ['drama'],
+        minRating: 7,
+        releaseYearFrom: null,
+        releaseYearTo: 2026,
+        createdAt: createdAt.toISOString(),
+        updatedAt: updatedAt.toISOString(),
+      },
+    });
+    expect(sessionsRepository.countMatches.mock.calls).toHaveLength(0);
+  });
+
   it('returns matched selection state when a match exists', async () => {
     const now = new Date('2026-01-01T00:00:00.000Z');
     sessionsRepository.findById.mockResolvedValue({
@@ -339,6 +396,9 @@ describe('SessionsService', () => {
       createdAt: now,
       updatedAt: now,
     });
+    selectionStateRepository.countActiveParticipantsWithPreferences.mockResolvedValue(
+      2,
+    );
     sessionsRepository.countMatches.mockResolvedValue(1);
 
     const result = await service.getSelectionState('session-1', {
@@ -386,6 +446,29 @@ describe('SessionsService', () => {
 
     expect(result.stage).toBe(SelectionStage.FINISHED);
     expect(sessionsRepository.countMatches.mock.calls).toHaveLength(0);
+  });
+
+  it('reports selection ready only after both active participants have preferences', async () => {
+    sessionsRepository.findById.mockResolvedValue({
+      id: 'session-1',
+      inviteCode: 'abc',
+      status: SessionStatus.READY,
+      finalMovieId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.countActiveBySession.mockResolvedValue(2);
+    selectionStateRepository.countActiveParticipantsWithPreferences.mockResolvedValue(
+      1,
+    );
+
+    await expect(service.isSelectionReady('session-1')).resolves.toBe(false);
+
+    selectionStateRepository.countActiveParticipantsWithPreferences.mockResolvedValue(
+      2,
+    );
+
+    await expect(service.isSelectionReady('session-1')).resolves.toBe(true);
   });
 
   it('returns finished selection state for closed sessions', async () => {

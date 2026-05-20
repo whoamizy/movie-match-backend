@@ -21,6 +21,14 @@ import { ParticipantsService } from '../participants/participants.service';
 import { PreferencesService } from '../preferences/preferences.service';
 import { UpdatePreferencesDto } from '../preferences/dto/update-preferences.dto';
 import {
+  PREFERENCES_UPDATED_EVENT,
+  PreferencesUpdatedEvent,
+} from '../preferences/events/preferences-updated.event';
+import {
+  SELECTION_READY_EVENT,
+  SelectionReadyEvent,
+} from '../preferences/events/selection-ready.event';
+import {
   FINAL_SELECTED_EVENT,
   FinalSelectedEvent,
 } from '../sessions/events/final-selected.event';
@@ -40,6 +48,7 @@ import {
   JoinSessionPayload,
   ParticipantJoinedPayload,
   ParticipantLeftPayload,
+  PreferencesUpdatedPayload,
   SessionReadyPayload,
   SessionStatePayload,
   SessionUpdatedPayload,
@@ -219,6 +228,18 @@ export class SessionsGateway
       movieId: event.movieId,
       decision: event.decision,
     });
+  }
+
+  @OnEvent(PREFERENCES_UPDATED_EVENT)
+  handlePreferencesUpdated(event: PreferencesUpdatedEvent): void {
+    this.server.to(event.sessionId).emit('preferences:updated', {
+      participantId: event.participantId,
+    } satisfies PreferencesUpdatedPayload);
+  }
+
+  @OnEvent(SELECTION_READY_EVENT)
+  handleSelectionReady(event: SelectionReadyEvent): void {
+    this.server.to(event.sessionId).emit('selection:ready');
   }
 
   @OnEvent(SESSION_UPDATED_EVENT)

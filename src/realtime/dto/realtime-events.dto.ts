@@ -46,3 +46,7 @@ export interface ParticipantLeftPayload {
   status: SessionStatus;
   participantsCount: number;
 }
+
+export interface PreferencesUpdatedPayload {
+  participantId: string;
+}
