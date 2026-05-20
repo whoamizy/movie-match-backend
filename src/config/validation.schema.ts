@@ -8,6 +8,7 @@ export const validationSchema = Joi.object({
   API_PREFIX: Joi.string().default('api/v1'),
   FRONTEND_ORIGIN: Joi.string().default('http://localhost:3000'),
   DATABASE_URL: Joi.string().required(),
-  POISKINO_API_BASE_URL: Joi.string().uri().default('https://api.poiskkino.dev'),
-  POISKINO_API_KEY: Joi.string().allow('').default(''),
+  TMDB_API_BASE_URL: Joi.string().uri().default('https://api.themoviedb.org'),
+  TMDB_ACCESS_TOKEN: Joi.string().allow('').default(''),
+  TMDB_LANGUAGE: Joi.string().default('ru-RU'),
 });

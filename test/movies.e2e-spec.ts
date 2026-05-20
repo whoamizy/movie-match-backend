@@ -1,4 +1,9 @@
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import {
+  ExecutionContext,
+  INestApplication,
+  NotImplementedException,
+  ValidationPipe,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Server } from 'node:http';
 import request from 'supertest';
@@ -17,14 +22,35 @@ describe('movies REST contract', () => {
           provide: MoviesService,
           useValue: {
             getGenres: jest.fn().mockResolvedValue({
-              genres: [{ name: 'драма', slug: 'drama' }],
+              genres: [{ id: 18, name: 'драма' }],
             }),
+            getNextMovie: jest
+              .fn()
+              .mockRejectedValue(
+                new NotImplementedException(
+                  'Movie loading is not implemented for TMDB yet',
+                ),
+              ),
           },
         },
       ],
     })
       .overrideGuard(ParticipantTokenGuard)
-      .useValue({ canActivate: jest.fn(() => false) })
+      .useValue({
+        canActivate: jest.fn((context: ExecutionContext) => {
+          const request = context
+            .switchToHttp()
+            .getRequest<{ participant?: unknown }>();
+          request.participant = {
+            id: 'participant-1',
+            sessionId: 'session-1',
+            nickname: null,
+            isCreator: true,
+            leftAt: null,
+          };
+          return true;
+        }),
+      })
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -47,7 +73,21 @@ describe('movies REST contract', () => {
     const httpServer = app.getHttpServer() as Server;
 
     await request(httpServer).get('/api/v1/movies/genres').expect(200, {
-      genres: [{ name: 'драма', slug: 'drama' }],
+      genres: [{ id: 18, name: 'драма' }],
     });
+  });
+
+  it('returns not implemented for next movie while TMDB loading is pending', async () => {
+    const httpServer = app.getHttpServer() as Server;
+
+    await request(httpServer)
+      .get('/api/v1/sessions/session-1/movies/next')
+      .set('Cookie', 'participantToken=participant-token')
+      .expect(501)
+      .expect(({ body }) => {
+        expect(body.message).toBe(
+          'Movie loading is not implemented for TMDB yet',
+        );
+      });
   });
 });

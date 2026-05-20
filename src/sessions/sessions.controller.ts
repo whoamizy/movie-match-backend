@@ -10,7 +10,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
-import { extractParticipantTokenFromHeaders } from '../common/auth/participant-token.extractor';
+import { extractParticipantTokenFromCookieHeader } from '../common/auth/participant-token.extractor';
 import {
   buildParticipantTokenCookieOptions,
   PARTICIPANT_TOKEN_COOKIE_NAME,
@@ -53,7 +53,7 @@ export class SessionsController {
     const result = await this.sessionsService.join(
       inviteCode,
       dto,
-      extractParticipantTokenFromHeaders(request.headers),
+      extractParticipantTokenFromCookieHeader(request.headers),
     );
 
     if (result.participantToken) {

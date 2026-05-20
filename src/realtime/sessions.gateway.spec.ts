@@ -93,6 +93,37 @@ describe('SessionsGateway', () => {
     expect(client.disconnect).not.toHaveBeenCalled();
   });
 
+  it('ignores participant tokens passed through socket auth payloads', async () => {
+    const client = createSocket({
+      auth: { participantToken: 'auth-token' },
+    });
+
+    await gateway.handleConnection(client);
+
+    expect(participantsService.validateToken).not.toHaveBeenCalled();
+    expect(client.disconnect).toHaveBeenCalledWith(true);
+    expect(client.join).not.toHaveBeenCalled();
+  });
+
+  it('rejoins from the participantToken cookie on session:join', async () => {
+    participantsService.validateToken.mockResolvedValue(participant);
+    sessionsService.rejoin.mockResolvedValue(participant);
+    sessionsService.getState.mockResolvedValue(sessionState);
+    const roomEmit = jest.fn();
+    const client = createSocket({
+      cookie: 'participantToken=cookie-token',
+      roomEmit,
+    });
+
+    await expect(gateway.join(client)).resolves.toEqual(participant);
+
+    expect(participantsService.validateToken).toHaveBeenCalledWith(
+      'cookie-token',
+    );
+    expect(client.join).toHaveBeenCalledWith('session-1');
+    expect(client.emit).toHaveBeenCalledWith('session:state', sessionState);
+  });
+
   it('broadcasts the updated participants count when a socket leaves', async () => {
     sessionsService.leave.mockResolvedValue({
       status: SessionStatus.WAITING,
@@ -214,13 +245,14 @@ describe('SessionsGateway', () => {
   });
 
   function createSocket(options?: {
+    auth?: Record<string, string>;
     cookie?: string;
     roomEmit?: jest.Mock;
   }): MockedSocket {
     return {
       data: {},
       handshake: {
-        auth: {},
+        auth: options?.auth ?? {},
         headers: {
           cookie: options?.cookie,
         },

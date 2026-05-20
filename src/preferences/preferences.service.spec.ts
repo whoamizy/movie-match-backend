@@ -6,12 +6,12 @@ import { PREFERENCES_UPDATED_EVENT } from './events/preferences-updated.event';
 import { SELECTION_READY_EVENT } from './events/selection-ready.event';
 
 describe('PreferencesService', () => {
-  it('stores genre names from genre objects', async () => {
+  it('stores TMDB genre ids', async () => {
     const preferences = {
       id: 'preferences-1',
       sessionId: 'session-1',
       participantId: 'participant-1',
-      genres: ['драма'],
+      genreIds: [18],
       minRating: 7,
       releaseYearFrom: null,
       releaseYearTo: null,
@@ -45,7 +45,7 @@ describe('PreferencesService', () => {
         leftAt: null,
       },
       {
-        genres: [{ name: 'драма', slug: 'drama' }],
+        genreIds: [18],
         minRating: 7,
       },
     );
@@ -54,7 +54,7 @@ describe('PreferencesService', () => {
       'session-1',
       'participant-1',
       {
-        genres: ['драма'],
+        genreIds: [18],
         minRating: 7,
         releaseYearFrom: undefined,
         releaseYearTo: undefined,

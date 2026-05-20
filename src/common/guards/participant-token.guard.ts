@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ParticipantsService } from '../../participants/participants.service';
 import {
-  extractParticipantTokenFromHeaders,
+  extractParticipantTokenFromCookieHeader,
   TokenHeaders,
 } from '../auth/participant-token.extractor';
 
@@ -19,7 +19,7 @@ export class ParticipantTokenGuard implements CanActivate {
       headers: TokenHeaders;
       participant?: unknown;
     }>();
-    const token = extractParticipantTokenFromHeaders(request.headers);
+    const token = extractParticipantTokenFromCookieHeader(request.headers);
 
     if (!token) {
       throw new UnauthorizedException('Participant token is required');

@@ -3,7 +3,7 @@ import { SessionPreference } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 export interface PreferencesPersistenceInput {
-  genres: string[];
+  genreIds: number[];
   minRating?: number;
   releaseYearFrom?: number;
   releaseYearTo?: number;

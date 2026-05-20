@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { appConfig } from './config/app.config';
-import { poiskinoConfig } from './config/poiskino.config';
+import { tmdbConfig } from './config/tmdb.config';
 import { validationSchema } from './config/validation.schema';
 import { JsonLoggerService } from './common/logging/json-logger.service';
 import { MatchesModule } from './matches/matches.module';
@@ -18,7 +18,7 @@ import { SwipesModule } from './swipes/swipes.module';
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      load: [appConfig, poiskinoConfig],
+      load: [appConfig, tmdbConfig],
       validationSchema,
       validationOptions: {
         abortEarly: true,

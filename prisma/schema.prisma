@@ -60,7 +60,7 @@ model SessionPreference {
   id                 String       @id @default(uuid())
   sessionId          String
   participantId      String       @unique
-  genres             String[]
+  genreIds           Int[]
   minRating          Float?
   releaseYearFrom    Int?
   releaseYearTo      Int?

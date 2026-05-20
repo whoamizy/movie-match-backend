@@ -1,25 +1,25 @@
-import { extractParticipantTokenFromHeaders } from './participant-token.extractor';
+import { extractParticipantTokenFromCookieHeader } from './participant-token.extractor';
 
-describe('extractParticipantTokenFromHeaders', () => {
-  it('extracts a bearer token from authorization header', () => {
+describe('extractParticipantTokenFromCookieHeader', () => {
+  it('ignores a bearer token from authorization header', () => {
     expect(
-      extractParticipantTokenFromHeaders({
+      extractParticipantTokenFromCookieHeader({
         authorization: 'Bearer bearer-token',
       }),
-    ).toBe('bearer-token');
+    ).toBeUndefined();
   });
 
-  it('extracts a token from x-participant-token header', () => {
+  it('ignores a token from x-participant-token header', () => {
     expect(
-      extractParticipantTokenFromHeaders({
+      extractParticipantTokenFromCookieHeader({
         'x-participant-token': 'header-token',
       }),
-    ).toBe('header-token');
+    ).toBeUndefined();
   });
 
   it('extracts a token from cookie header', () => {
     expect(
-      extractParticipantTokenFromHeaders({
+      extractParticipantTokenFromCookieHeader({
         cookie: 'theme=dark; participantToken=cookie-token; locale=en',
       }),
     ).toBe('cookie-token');

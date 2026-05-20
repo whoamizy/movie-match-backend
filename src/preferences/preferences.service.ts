@@ -58,7 +58,7 @@ export class PreferencesService {
     dto: UpdatePreferencesDto,
   ): PreferencesPersistenceInput {
     return {
-      genres: dto.genres.map((genre) => genre.name),
+      genreIds: dto.genreIds,
       minRating: dto.minRating,
       releaseYearFrom: dto.releaseYearFrom,
       releaseYearTo: dto.releaseYearTo,
