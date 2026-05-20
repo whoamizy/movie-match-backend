@@ -123,6 +123,20 @@ describe('sessions REST contract', () => {
                 ) ?? null,
               ),
           ),
+          count: jest.fn(({ where }: { where: { sessionId: string } }) =>
+            Promise.resolve(
+              sessionPreferences.filter((preferences) => {
+                const participant = participants.find(
+                  (item) => item.id === preferences.participantId,
+                );
+
+                return (
+                  preferences.sessionId === where.sessionId &&
+                  participant?.leftAt === null
+                );
+              }).length,
+            ),
+          ),
         },
         match: {
           count: jest.fn(({ where }: { where: { sessionId: string } }) =>
@@ -233,7 +247,7 @@ describe('sessions REST contract', () => {
       throw new Error('Expected participant cookie to be set');
     }
 
-    await request(httpServer)
+    const joinResponse = await request(httpServer)
       .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
       .send({ nickname: 'Drew' })
       .expect(201);
@@ -264,15 +278,15 @@ describe('sessions REST contract', () => {
       updatedAt,
     });
 
-    const choosingResponse = await request(httpServer)
+    const waitingPartnerResponse = await request(httpServer)
       .get(
         `/api/v1/sessions/${createResponse.body.sessionId}/selection-state`,
       )
       .set('Cookie', participantCookie)
       .expect(200);
 
-    expect(choosingResponse.body).toEqual({
-      stage: 'CHOOSING',
+    expect(waitingPartnerResponse.body).toEqual({
+      stage: 'WAITING_PARTNER_FILTERS',
       preferences: {
         id: 'preferences-1',
         sessionId: createResponse.body.sessionId,
@@ -285,6 +299,27 @@ describe('sessions REST contract', () => {
         updatedAt: updatedAt.toISOString(),
       },
     });
+
+    sessionPreferences.push({
+      id: 'preferences-2',
+      sessionId: createResponse.body.sessionId,
+      participantId: joinResponse.body.participant.id,
+      genres: ['drama'],
+      minRating: 7,
+      releaseYearFrom: 2000,
+      releaseYearTo: null,
+      createdAt,
+      updatedAt,
+    });
+
+    const choosingResponse = await request(httpServer)
+      .get(
+        `/api/v1/sessions/${createResponse.body.sessionId}/selection-state`,
+      )
+      .set('Cookie', participantCookie)
+      .expect(200);
+
+    expect(choosingResponse.body.stage).toBe('CHOOSING');
 
     matches.push({
       id: 'match-1',

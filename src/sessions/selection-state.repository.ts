@@ -17,4 +17,17 @@ export class SelectionStateRepository {
       },
     });
   }
+
+  async countActiveParticipantsWithPreferences(
+    sessionId: string,
+  ): Promise<number> {
+    return this.prisma.sessionPreference.count({
+      where: {
+        sessionId,
+        participant: {
+          leftAt: null,
+        },
+      },
+    });
+  }
 }
