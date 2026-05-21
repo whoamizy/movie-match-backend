@@ -1,5 +1,5 @@
 export interface MovieSearchCriteria {
-  genres: string[];
+  genreIds: number[];
   minRating?: number;
   releaseYearFrom?: number;
   releaseYearTo?: number;

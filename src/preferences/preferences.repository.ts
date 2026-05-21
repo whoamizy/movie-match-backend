@@ -32,4 +32,15 @@ export class PreferencesRepository {
   async findBySession(sessionId: string): Promise<SessionPreference[]> {
     return this.prisma.sessionPreference.findMany({ where: { sessionId } });
   }
+
+  async findActiveBySession(sessionId: string): Promise<SessionPreference[]> {
+    return this.prisma.sessionPreference.findMany({
+      where: {
+        sessionId,
+        participant: {
+          leftAt: null,
+        },
+      },
+    });
+  }
 }

@@ -48,6 +48,77 @@ describe('TmdbClient', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('requests discover movies with filters, page and bearer authentication', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          page: 2,
+          total_pages: 3,
+          results: [{ id: 550, title: 'Fight Club' }],
+        }),
+        {
+          headers: { 'content-type': 'application/json' },
+        },
+      ),
+    );
+    const client = new TmdbClient(config);
+
+    await expect(
+      client.discoverMovies(
+        {
+          genreIds: [18, 35],
+          minRating: 7,
+          releaseYearFrom: 1999,
+          releaseYearTo: 2026,
+        },
+        2,
+      ),
+    ).resolves.toEqual({
+      page: 2,
+      totalPages: 3,
+      movies: [{ id: 550, title: 'Fight Club' }],
+    });
+
+    const url = fetchMock.mock.calls[0]?.[0];
+    expect(url).toBeInstanceOf(URL);
+    expect((url as URL).pathname).toBe('/3/discover/movie');
+    expect((url as URL).searchParams.get('language')).toBe('ru-RU');
+    expect((url as URL).searchParams.get('page')).toBe('2');
+    expect((url as URL).searchParams.get('include_adult')).toBe('false');
+    expect((url as URL).searchParams.get('sort_by')).toBe('popularity.desc');
+    expect((url as URL).searchParams.get('with_genres')).toBe('18,35');
+    expect((url as URL).searchParams.get('vote_average.gte')).toBe('7');
+    expect((url as URL).searchParams.get('primary_release_date.gte')).toBe(
+      '1999-01-01',
+    );
+    expect((url as URL).searchParams.get('primary_release_date.lte')).toBe(
+      '2026-12-31',
+    );
+    expect(fetchMock.mock.calls[0]?.[1]).toEqual({
+      headers: {
+        Authorization: 'Bearer test-access-token',
+        accept: 'application/json',
+      },
+    });
+  });
+
+  it('does not request discover movies without an access token', async () => {
+    const fetchMock = jest.spyOn(global, 'fetch');
+    const client = new TmdbClient({
+      ...config,
+      accessToken: '',
+    });
+
+    await expect(
+      client.discoverMovies({ genreIds: [] }, 1),
+    ).resolves.toEqual({
+      page: 1,
+      totalPages: 0,
+      movies: [],
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('returns an empty genre list for failed responses', async () => {
     jest.spyOn(global, 'fetch').mockResolvedValue(
       new Response(JSON.stringify({ status_message: 'Unauthorized' }), {

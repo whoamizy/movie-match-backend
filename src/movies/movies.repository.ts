@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Movie, Prisma } from '@prisma/client';
+import { Movie, ParticipantMovieCursor, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { MovieSearchCriteria } from './types/movie-search-criteria.type';
 
@@ -20,8 +20,8 @@ export class MoviesRepository {
             participantId,
           },
         },
-        ...(criteria.genres.length > 0
-          ? { genres: { hasSome: criteria.genres } }
+        ...(criteria.genreIds.length > 0
+          ? { genreIds: { hasSome: criteria.genreIds } }
           : {}),
         ...(criteria.minRating !== undefined
           ? { rating: { gte: criteria.minRating } }
@@ -49,6 +49,7 @@ export class MoviesRepository {
     rating?: number | null;
     releaseYear?: number | null;
     durationMinutes?: number | null;
+    genreIds: number[];
     genres: string[];
     payload?: Prisma.InputJsonValue;
   }): Promise<Movie> {
@@ -61,5 +62,103 @@ export class MoviesRepository {
 
   async findById(id: string): Promise<Movie | null> {
     return this.prisma.movie.findUnique({ where: { id } });
+  }
+
+  async findCurrentCursor(
+    sessionId: string,
+    participantId: string,
+  ): Promise<(ParticipantMovieCursor & { currentMovie: Movie | null }) | null> {
+    return this.prisma.participantMovieCursor.findFirst({
+      where: {
+        sessionId,
+        participantId,
+      },
+      include: {
+        currentMovie: true,
+      },
+    });
+  }
+
+  async hasParticipantSwipedMovie(
+    sessionId: string,
+    participantId: string,
+    movieId: string,
+  ): Promise<boolean> {
+    const swipe = await this.prisma.swipe.findUnique({
+      where: {
+        sessionId_participantId_movieId: {
+          sessionId,
+          participantId,
+          movieId,
+        },
+      },
+      select: {
+        id: true,
+      },
+    });
+
+    return Boolean(swipe);
+  }
+
+  async assignCurrentMovie(data: {
+    sessionId: string;
+    participantId: string;
+    movieId: string;
+    tmdbPage: number;
+  }): Promise<void> {
+    await this.prisma.participantMovieCursor.upsert({
+      where: {
+        participantId: data.participantId,
+      },
+      update: {
+        sessionId: data.sessionId,
+        currentMovieId: data.movieId,
+        tmdbPage: data.tmdbPage,
+      },
+      create: {
+        sessionId: data.sessionId,
+        participantId: data.participantId,
+        currentMovieId: data.movieId,
+        tmdbPage: data.tmdbPage,
+      },
+    });
+  }
+
+  async advanceCursor(data: {
+    sessionId: string;
+    participantId: string;
+    tmdbPage: number;
+  }): Promise<void> {
+    await this.prisma.participantMovieCursor.upsert({
+      where: {
+        participantId: data.participantId,
+      },
+      update: {
+        sessionId: data.sessionId,
+        currentMovieId: null,
+        tmdbPage: data.tmdbPage,
+      },
+      create: {
+        sessionId: data.sessionId,
+        participantId: data.participantId,
+        currentMovieId: null,
+        tmdbPage: data.tmdbPage,
+      },
+    });
+  }
+
+  async clearCurrentMovie(
+    sessionId: string,
+    participantId: string,
+  ): Promise<void> {
+    await this.prisma.participantMovieCursor.updateMany({
+      where: {
+        sessionId,
+        participantId,
+      },
+      data: {
+        currentMovieId: null,
+      },
+    });
   }
 }

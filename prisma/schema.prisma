@@ -32,6 +32,7 @@ model Session {
   preferences   SessionPreference[]
   swipes        Swipe[]
   matches       Match[]
+  movieCursors  ParticipantMovieCursor[]
   finalMovie    Movie?               @relation("FinalMovie", fields: [finalMovieId], references: [id])
 
   @@index([status])
@@ -50,6 +51,7 @@ model Participant {
   session     Session              @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   preferences SessionPreference?
   swipes      Swipe[]
+  movieCursor ParticipantMovieCursor?
 
   @@index([sessionId])
   @@index([sessionId, leftAt])
@@ -83,6 +85,7 @@ model Movie {
   rating          Float?
   releaseYear     Int?
   durationMinutes Int?
+  genreIds        Int[]    @default([])
   genres          String[]
   payload         Json?
   createdAt       DateTime @default(now())
@@ -90,10 +93,28 @@ model Movie {
 
   swipes        Swipe[]
   matches       Match[]
+  movieCursors  ParticipantMovieCursor[]
   finalSessions Session[] @relation("FinalMovie")
 
   @@index([rating])
   @@index([releaseYear])
+}
+
+model ParticipantMovieCursor {
+  id             String   @id @default(uuid())
+  sessionId      String
+  participantId  String   @unique
+  currentMovieId String?
+  tmdbPage       Int      @default(1)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  session      Session     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  participant  Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  currentMovie Movie?      @relation(fields: [currentMovieId], references: [id], onDelete: SetNull)
+
+  @@index([sessionId])
+  @@index([sessionId, participantId])
 }
 
 model Swipe {
