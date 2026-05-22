@@ -1,11 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Movie, Prisma } from '@prisma/client';
+import { Movie, Prisma, SessionPreference } from '@prisma/client';
 import { MovieCard } from '../common/types/movie-card.type';
 import { ParticipantContext } from '../common/types/participant-context.type';
 import { PreferencesRepository } from '../preferences/preferences.repository';
 import { SessionsService } from '../sessions/sessions.service';
 import { MoviesRepository } from './movies.repository';
-import { MovieSearchCriteria } from './types/movie-search-criteria.type';
 import { TmdbClient, TmdbGenre, TmdbMovie } from './tmdb.client';
 
 export interface MovieGenre {
@@ -21,6 +20,9 @@ const GENRES_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const EMPTY_GENRES_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_TMDB_DISCOVER_PAGE = 500;
 const TMDB_POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w500';
+const ROOM_DECK_TARGET_SIZE = 300;
+const ROOM_DECK_CANDIDATE_POOL_LIMIT = 1000;
+const MAX_TMDB_DECK_PREFILL_PAGES = 15;
 
 @Injectable()
 export class MoviesService {
@@ -57,78 +59,25 @@ export class MoviesService {
       }
     }
 
-    const criteria = await this.buildSharedCriteria(sessionId);
-    if (!criteria) {
+    await this.ensureDeckForSession(sessionId);
+
+    const nextMovie =
+      await this.moviesRepository.findNextDeckMovieForParticipant(
+        sessionId,
+        participant.id,
+      );
+    if (!nextMovie) {
       return null;
     }
 
-    let page = Math.min(
-      Math.max(cursor?.tmdbPage ?? 1, 1),
-      MAX_TMDB_DISCOVER_PAGE,
-    );
+    await this.moviesRepository.assignCurrentMovie({
+      sessionId,
+      participantId: participant.id,
+      movieId: nextMovie.id,
+      tmdbPage: cursor?.tmdbPage ?? 1,
+    });
 
-    while (page <= MAX_TMDB_DISCOVER_PAGE) {
-      const cachedMovie = await this.moviesRepository.findNextForParticipant(
-        sessionId,
-        participant.id,
-        criteria,
-      );
-      if (cachedMovie) {
-        await this.moviesRepository.assignCurrentMovie({
-          sessionId,
-          participantId: participant.id,
-          movieId: cachedMovie.id,
-          tmdbPage: page,
-        });
-        return this.toCard(cachedMovie);
-      }
-
-      const response = await this.tmdbClient.discoverMovies(criteria, page);
-      const genreNameById = await this.getGenreNameById();
-      for (const movie of response.movies) {
-        const normalized = this.normalizeTmdbMovie(movie, genreNameById);
-        if (normalized) {
-          await this.moviesRepository.upsertFromExternal(normalized);
-        }
-      }
-
-      const fetchedMovie = await this.moviesRepository.findNextForParticipant(
-        sessionId,
-        participant.id,
-        criteria,
-      );
-      if (fetchedMovie) {
-        await this.moviesRepository.assignCurrentMovie({
-          sessionId,
-          participantId: participant.id,
-          movieId: fetchedMovie.id,
-          tmdbPage: page,
-        });
-        return this.toCard(fetchedMovie);
-      }
-
-      const totalPages = Math.min(
-        response.totalPages,
-        MAX_TMDB_DISCOVER_PAGE,
-      );
-      if (totalPages === 0 || page >= totalPages) {
-        await this.moviesRepository.advanceCursor({
-          sessionId,
-          participantId: participant.id,
-          tmdbPage: page,
-        });
-        return null;
-      }
-
-      page += 1;
-      await this.moviesRepository.advanceCursor({
-        sessionId,
-        participantId: participant.id,
-        tmdbPage: page,
-      });
-    }
-
-    return null;
+    return this.toCard(nextMovie);
   }
 
   async clearCurrentMovie(
@@ -170,6 +119,54 @@ export class MoviesService {
     return response;
   }
 
+  async ensureDeckForSession(sessionId: string): Promise<void> {
+    const existingDeckCount =
+      await this.moviesRepository.countDeckMovies(sessionId);
+    if (existingDeckCount > 0) {
+      return;
+    }
+
+    const preferences =
+      await this.preferencesRepository.findActiveBySession(sessionId);
+    if (preferences.length === 0) {
+      return;
+    }
+
+    let candidates = await this.moviesRepository.findCandidatePool(
+      ROOM_DECK_CANDIDATE_POOL_LIMIT,
+    );
+
+    if (candidates.length < ROOM_DECK_TARGET_SIZE) {
+      await this.prefillMoviePool(preferences);
+      candidates = await this.moviesRepository.findCandidatePool(
+        ROOM_DECK_CANDIDATE_POOL_LIMIT,
+      );
+    }
+
+    const deck = this.buildRankedDeck(candidates, preferences).slice(
+      0,
+      ROOM_DECK_TARGET_SIZE,
+    );
+    if (deck.length === 0) {
+      return;
+    }
+
+    const latestDeckCount =
+      await this.moviesRepository.countDeckMovies(sessionId);
+    if (latestDeckCount > 0) {
+      return;
+    }
+
+    await this.moviesRepository.createDeckMovies(
+      sessionId,
+      deck.map((movie, index) => ({
+        movieId: movie.movie.id,
+        rank: index + 1,
+        score: movie.score,
+      })),
+    );
+  }
+
   toCard(movie: Movie): MovieCard {
     return {
       id: movie.id,
@@ -198,66 +195,25 @@ export class MoviesService {
       byId.set(id, { id, name });
     }
 
-    return [...byId.values()].sort((a, b) =>
-      a.name.localeCompare(b.name),
-    );
-  }
-
-  private async buildSharedCriteria(
-    sessionId: string,
-  ): Promise<MovieSearchCriteria | null> {
-    const preferences =
-      await this.preferencesRepository.findActiveBySession(sessionId);
-    if (preferences.length === 0) {
-      return null;
-    }
-
-    const releaseYearFrom = this.maxDefined(
-      preferences.map((preference) => preference.releaseYearFrom),
-    );
-    const releaseYearTo = this.minDefined(
-      preferences.map((preference) => preference.releaseYearTo),
-    );
-    if (
-      releaseYearFrom !== undefined &&
-      releaseYearTo !== undefined &&
-      releaseYearFrom > releaseYearTo
-    ) {
-      return null;
-    }
-
-    return {
-      genreIds: [
-        ...new Set(
-          preferences.flatMap((preference) => preference.genreIds),
-        ),
-      ].sort((a, b) => a - b),
-      minRating: this.maxDefined(
-        preferences.map((preference) => preference.minRating),
-      ),
-      releaseYearFrom,
-      releaseYearTo,
-    };
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
   }
 
   private normalizeTmdbMovie(
     movie: TmdbMovie,
     genreNameById: Map<number, string>,
-  ):
-    | {
-        poiskinoId: string;
-        title: string;
-        originalTitle?: string | null;
-        description?: string | null;
-        posterUrl?: string | null;
-        rating?: number | null;
-        releaseYear?: number | null;
-        durationMinutes?: number | null;
-        genreIds: number[];
-        genres: string[];
-        payload: Prisma.InputJsonValue;
-      }
-    | null {
+  ): {
+    poiskinoId: string;
+    title: string;
+    originalTitle?: string | null;
+    description?: string | null;
+    posterUrl?: string | null;
+    rating?: number | null;
+    releaseYear?: number | null;
+    durationMinutes?: number | null;
+    genreIds: number[];
+    genres: string[];
+    payload: Prisma.InputJsonValue;
+  } | null {
     if (!movie.id || !movie.title?.trim()) {
       return null;
     }
@@ -297,19 +253,180 @@ export class MoviesService {
     return Number(year);
   }
 
-  private maxDefined(values: Array<number | null | undefined>): number | undefined {
-    const definedValues = values.filter((value): value is number => {
-      return value !== null && value !== undefined;
-    });
+  private async prefillMoviePool(
+    preferences: SessionPreference[],
+  ): Promise<void> {
+    const genreIds = this.uniqueSorted(
+      preferences.flatMap((preference) => preference.genreIds),
+    );
+    const releaseYearFrom = this.minDefined(
+      preferences.map((preference) => preference.releaseYearFrom),
+    );
+    const criteria =
+      releaseYearFrom === undefined
+        ? { genreIds }
+        : {
+            genreIds,
+            releaseYearFrom,
+            releaseYearTo: this.getCurrentYear(),
+          };
+    const genreNameById = await this.getGenreNameById();
 
-    return definedValues.length > 0 ? Math.max(...definedValues) : undefined;
+    for (let page = 1; page <= MAX_TMDB_DECK_PREFILL_PAGES; page += 1) {
+      const response = await this.tmdbClient.discoverMovies(criteria, page);
+      for (const movie of response.movies) {
+        const normalized = this.normalizeTmdbMovie(movie, genreNameById);
+        if (normalized) {
+          await this.moviesRepository.upsertFromExternal(normalized);
+        }
+      }
+
+      const totalPages = Math.min(response.totalPages, MAX_TMDB_DISCOVER_PAGE);
+      if (totalPages === 0 || page >= totalPages) {
+        return;
+      }
+    }
   }
 
-  private minDefined(values: Array<number | null | undefined>): number | undefined {
+  private buildRankedDeck(
+    movies: Movie[],
+    preferences: SessionPreference[],
+  ): Array<{ movie: Movie; score: number }> {
+    const excludedGenreIds = new Set(
+      preferences.flatMap((preference) => preference.excludedGenreIds),
+    );
+    const currentYear = this.getCurrentYear();
+
+    return movies
+      .filter((movie) => {
+        return (
+          !this.hasOnlyExcludedGenres(movie.genreIds, excludedGenreIds) &&
+          this.isAllowedByYear(movie.releaseYear, preferences, currentYear)
+        );
+      })
+      .map((movie) => ({
+        movie,
+        score: this.scoreMovie(
+          movie,
+          preferences,
+          excludedGenreIds,
+          currentYear,
+        ),
+      }))
+      .sort((a, b) => {
+        if (b.score !== a.score) {
+          return b.score - a.score;
+        }
+
+        return (b.movie.rating ?? 0) - (a.movie.rating ?? 0);
+      });
+  }
+
+  private scoreMovie(
+    movie: Movie,
+    preferences: SessionPreference[],
+    excludedGenreIds: Set<number>,
+    currentYear: number,
+  ): number {
+    let score = Math.floor(Math.random() * 10);
+
+    for (const preference of preferences) {
+      if (this.hasGenreOverlap(movie.genreIds, preference.genreIds)) {
+        score += 30;
+      }
+
+      if (
+        preference.minRating !== null &&
+        movie.rating !== null &&
+        movie.rating >= preference.minRating
+      ) {
+        score += 15;
+      }
+
+      if (
+        movie.releaseYear !== null &&
+        this.isInsideCurrentYearRange(
+          movie.releaseYear,
+          preference.releaseYearFrom,
+          currentYear,
+        )
+      ) {
+        score += 10;
+      }
+    }
+
+    if (movie.genreIds.some((genreId) => excludedGenreIds.has(genreId))) {
+      score -= 20;
+    }
+
+    return score;
+  }
+
+  private hasOnlyExcludedGenres(
+    movieGenreIds: number[],
+    excludedGenreIds: Set<number>,
+  ): boolean {
+    return (
+      movieGenreIds.length > 0 &&
+      movieGenreIds.every((genreId) => excludedGenreIds.has(genreId))
+    );
+  }
+
+  private hasGenreOverlap(
+    movieGenreIds: number[],
+    preferredGenreIds: number[],
+  ) {
+    const movieGenres = new Set(movieGenreIds);
+    return preferredGenreIds.some((genreId) => movieGenres.has(genreId));
+  }
+
+  private isAllowedByYear(
+    releaseYear: number | null,
+    preferences: SessionPreference[],
+    currentYear: number,
+  ): boolean {
+    const releaseYearFromValues = preferences
+      .map((preference) => preference.releaseYearFrom)
+      .filter((value): value is number => value !== null);
+
+    if (releaseYearFromValues.length === 0) {
+      return true;
+    }
+
+    if (releaseYear === null || releaseYear > currentYear) {
+      return false;
+    }
+
+    return releaseYearFromValues.some((from) => releaseYear >= from);
+  }
+
+  private isInsideCurrentYearRange(
+    releaseYear: number,
+    from: number | null,
+    currentYear: number,
+  ): boolean {
+    if (from === null) {
+      return false;
+    }
+
+    return releaseYear >= from && releaseYear <= currentYear;
+  }
+
+  private minDefined(
+    values: Array<number | null | undefined>,
+  ): number | undefined {
     const definedValues = values.filter((value): value is number => {
       return value !== null && value !== undefined;
     });
 
     return definedValues.length > 0 ? Math.min(...definedValues) : undefined;
+  }
+
+  private getCurrentYear(): number {
+    return new Date().getFullYear();
+  }
+
+  private uniqueSorted(values: number[]): number[] {
+    return [...new Set(values)].sort((a, b) => a - b);
   }
 }

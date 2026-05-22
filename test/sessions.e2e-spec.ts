@@ -59,12 +59,14 @@ describe('sessions REST contract', () => {
               );
             },
           ),
-          update: jest.fn(({ where, data }: { where: { id: string }; data: any }) => {
-            const session = sessions.get(where.id);
-            const updated = { ...session, ...data, updatedAt: new Date() };
-            sessions.set(where.id, updated);
-            return Promise.resolve(updated);
-          }),
+          update: jest.fn(
+            ({ where, data }: { where: { id: string }; data: any }) => {
+              const session = sessions.get(where.id);
+              const updated = { ...session, ...data, updatedAt: new Date() };
+              sessions.set(where.id, updated);
+              return Promise.resolve(updated);
+            },
+          ),
         },
         participant: {
           create: jest.fn(({ data }: { data: any }) => {
@@ -98,14 +100,15 @@ describe('sessions REST contract', () => {
               );
             },
           ),
-          count: jest.fn(({ where }: { where: { sessionId: string; leftAt?: null } }) =>
-            Promise.resolve(
-              participants.filter(
-                (participant) =>
-                  participant.sessionId === where.sessionId &&
-                  (where.leftAt !== null || participant.leftAt === null),
-              ).length,
-            ),
+          count: jest.fn(
+            ({ where }: { where: { sessionId: string; leftAt?: null } }) =>
+              Promise.resolve(
+                participants.filter(
+                  (participant) =>
+                    participant.sessionId === where.sessionId &&
+                    (where.leftAt !== null || participant.leftAt === null),
+                ).length,
+              ),
           ),
         },
         sessionPreference: {
@@ -267,9 +270,7 @@ describe('sessions REST contract', () => {
       .expect(201);
 
     const filtersResponse = await request(httpServer)
-      .get(
-        `/api/v1/sessions/${createResponse.body.sessionId}/selection-state`,
-      )
+      .get(`/api/v1/sessions/${createResponse.body.sessionId}/selection-state`)
       .set('Cookie', participantCookie)
       .expect(200);
 
@@ -285,17 +286,15 @@ describe('sessions REST contract', () => {
       sessionId: createResponse.body.sessionId,
       participantId: createResponse.body.participant.id,
       genreIds: [18],
+      excludedGenreIds: [],
       minRating: 7,
       releaseYearFrom: 2000,
-      releaseYearTo: null,
       createdAt,
       updatedAt,
     });
 
     const waitingPartnerResponse = await request(httpServer)
-      .get(
-        `/api/v1/sessions/${createResponse.body.sessionId}/selection-state`,
-      )
+      .get(`/api/v1/sessions/${createResponse.body.sessionId}/selection-state`)
       .set('Cookie', participantCookie)
       .expect(200);
 
@@ -306,9 +305,9 @@ describe('sessions REST contract', () => {
         sessionId: createResponse.body.sessionId,
         participantId: createResponse.body.participant.id,
         genreIds: [18],
+        excludedGenreIds: [],
         minRating: 7,
         releaseYearFrom: 2000,
-        releaseYearTo: null,
         createdAt: createdAt.toISOString(),
         updatedAt: updatedAt.toISOString(),
       },
@@ -319,17 +318,15 @@ describe('sessions REST contract', () => {
       sessionId: createResponse.body.sessionId,
       participantId: joinResponse.body.participant.id,
       genreIds: [18],
+      excludedGenreIds: [],
       minRating: 7,
       releaseYearFrom: 2000,
-      releaseYearTo: null,
       createdAt,
       updatedAt,
     });
 
     const choosingResponse = await request(httpServer)
-      .get(
-        `/api/v1/sessions/${createResponse.body.sessionId}/selection-state`,
-      )
+      .get(`/api/v1/sessions/${createResponse.body.sessionId}/selection-state`)
       .set('Cookie', participantCookie)
       .expect(200);
 
@@ -343,9 +340,7 @@ describe('sessions REST contract', () => {
     });
 
     const matchedResponse = await request(httpServer)
-      .get(
-        `/api/v1/sessions/${createResponse.body.sessionId}/selection-state`,
-      )
+      .get(`/api/v1/sessions/${createResponse.body.sessionId}/selection-state`)
       .set('Cookie', participantCookie)
       .expect(200);
 

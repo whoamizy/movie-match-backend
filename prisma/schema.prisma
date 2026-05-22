@@ -21,34 +21,35 @@ enum SwipeDecision {
 }
 
 model Session {
-  id            String               @id @default(uuid())
-  inviteCode    String               @unique
-  status        SessionStatus        @default(WAITING)
-  finalMovieId  String?
-  createdAt     DateTime             @default(now())
-  updatedAt     DateTime             @updatedAt
+  id           String        @id @default(uuid())
+  inviteCode   String        @unique
+  status       SessionStatus @default(WAITING)
+  finalMovieId String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
 
-  participants  Participant[]
-  preferences   SessionPreference[]
-  swipes        Swipe[]
-  matches       Match[]
-  movieCursors  ParticipantMovieCursor[]
-  finalMovie    Movie?               @relation("FinalMovie", fields: [finalMovieId], references: [id])
+  participants Participant[]
+  preferences  SessionPreference[]
+  swipes       Swipe[]
+  matches      Match[]
+  movieCursors ParticipantMovieCursor[]
+  deckMovies   SessionDeckMovie[]
+  finalMovie   Movie?                   @relation("FinalMovie", fields: [finalMovieId], references: [id])
 
   @@index([status])
 }
 
 model Participant {
-  id         String    @id @default(uuid())
-  sessionId  String
-  tokenHash  String    @unique
-  nickname   String?
-  isCreator  Boolean   @default(false)
-  leftAt     DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  id        String    @id @default(uuid())
+  sessionId String
+  tokenHash String    @unique
+  nickname  String?
+  isCreator Boolean   @default(false)
+  leftAt    DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
 
-  session     Session              @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session     Session                 @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   preferences SessionPreference?
   swipes      Swipe[]
   movieCursor ParticipantMovieCursor?
@@ -59,15 +60,15 @@ model Participant {
 }
 
 model SessionPreference {
-  id                 String       @id @default(uuid())
-  sessionId          String
-  participantId      String       @unique
-  genreIds           Int[]
-  minRating          Float?
-  releaseYearFrom    Int?
-  releaseYearTo      Int?
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
+  id               String   @id @default(uuid())
+  sessionId        String
+  participantId    String   @unique
+  genreIds         Int[]
+  excludedGenreIds Int[]    @default([])
+  minRating        Float?
+  releaseYearFrom  Int?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
   session     Session     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
@@ -94,7 +95,8 @@ model Movie {
   swipes        Swipe[]
   matches       Match[]
   movieCursors  ParticipantMovieCursor[]
-  finalSessions Session[] @relation("FinalMovie")
+  deckEntries   SessionDeckMovie[]
+  finalSessions Session[]                @relation("FinalMovie")
 
   @@index([rating])
   @@index([releaseYear])
@@ -115,6 +117,22 @@ model ParticipantMovieCursor {
 
   @@index([sessionId])
   @@index([sessionId, participantId])
+}
+
+model SessionDeckMovie {
+  id        String   @id @default(uuid())
+  sessionId String
+  movieId   String
+  rank      Int
+  score     Int
+  createdAt DateTime @default(now())
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  movie   Movie   @relation(fields: [movieId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, movieId])
+  @@unique([sessionId, rank])
+  @@index([sessionId, rank])
 }
 
 model Swipe {

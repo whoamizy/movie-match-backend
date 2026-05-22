@@ -1,4 +1,4 @@
-import { Movie } from '@prisma/client';
+import { Movie, SessionPreference } from '@prisma/client';
 import { ParticipantContext } from '../common/types/participant-context.type';
 import { PreferencesRepository } from '../preferences/preferences.repository';
 import { SessionsService } from '../sessions/sessions.service';
@@ -25,6 +25,10 @@ describe('MoviesService', () => {
     genres: ['драма'],
   });
 
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   it('returns the assigned current movie after reload', async () => {
     const { service, moviesRepository, tmdbClient } = createService();
     moviesRepository.findCurrentCursor.mockResolvedValue({
@@ -39,21 +43,22 @@ describe('MoviesService', () => {
     });
     moviesRepository.hasParticipantSwipedMovie.mockResolvedValue(false);
 
-    await expect(service.getNextMovie('session-1', participant)).resolves.toEqual(
-      {
-        id: 'movie-1',
-        poiskinoId: '550',
-        title: 'Fight Club',
-        originalTitle: null,
-        description: null,
-        posterUrl: null,
-        rating: 8.4,
-        releaseYear: 1999,
-        durationMinutes: null,
-        genres: ['драма'],
-      },
-    );
+    await expect(
+      service.getNextMovie('session-1', participant),
+    ).resolves.toEqual({
+      id: 'movie-1',
+      poiskinoId: '550',
+      title: 'Fight Club',
+      originalTitle: null,
+      description: null,
+      posterUrl: null,
+      rating: 8.4,
+      releaseYear: 1999,
+      durationMinutes: null,
+      genres: ['драма'],
+    });
 
+    expect(moviesRepository.countDeckMovies.mock.calls).toHaveLength(0);
     expect(tmdbClient.discoverMovies.mock.calls).toHaveLength(0);
   });
 
@@ -66,16 +71,215 @@ describe('MoviesService', () => {
         ),
     });
 
-    await expect(service.getNextMovie('session-1', participant)).rejects.toThrow(
-      'Waiting for both participants to set preferences',
-    );
+    await expect(
+      service.getNextMovie('session-1', participant),
+    ).rejects.toThrow('Waiting for both participants to set preferences');
   });
 
-  it('builds shared filters and assigns a movie from TMDB discover', async () => {
+  it('returns the next movie from an existing room deck without TMDB calls', async () => {
     const { service, moviesRepository, tmdbClient } = createService();
-    moviesRepository.findNextForParticipant
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(movie);
+    moviesRepository.countDeckMovies.mockResolvedValue(1);
+    moviesRepository.findNextDeckMovieForParticipant.mockResolvedValue(movie);
+
+    await expect(
+      service.getNextMovie('session-1', participant),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        id: 'movie-1',
+        title: 'Fight Club',
+      }),
+    );
+
+    expect(
+      moviesRepository.findNextDeckMovieForParticipant.mock.calls[0],
+    ).toEqual(['session-1', 'participant-1']);
+    expect(moviesRepository.assignCurrentMovie.mock.calls[0]?.[0]).toEqual({
+      sessionId: 'session-1',
+      participantId: 'participant-1',
+      movieId: 'movie-1',
+      tmdbPage: 1,
+    });
+    expect(tmdbClient.discoverMovies.mock.calls).toHaveLength(0);
+  });
+
+  it('creates a scored room deck and soft-excludes movies with only rejected genres', async () => {
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    const { service, moviesRepository, tmdbClient } = createService();
+    const strongDrama = createMovie({
+      id: 'movie-drama',
+      rating: 8,
+      releaseYear: 2000,
+      genreIds: [18],
+    });
+    const strongComedy = createMovie({
+      id: 'movie-comedy',
+      rating: 7,
+      releaseYear: 2010,
+      genreIds: [35],
+    });
+    const mixedRejectedComedy = createMovie({
+      id: 'movie-mixed-rejected-comedy',
+      rating: 9,
+      releaseYear: 2015,
+      genreIds: [35, 27],
+    });
+    const excludedHorror = createMovie({
+      id: 'movie-horror',
+      rating: 10,
+      releaseYear: 2020,
+      genreIds: [27],
+    });
+    const fillerMovies = Array.from({ length: 297 }, (_, index) =>
+      createMovie({
+        id: `movie-filler-${index}`,
+        rating: 5,
+        releaseYear: 2005,
+        genreIds: [12],
+      }),
+    );
+    moviesRepository.findCandidatePool.mockResolvedValue([
+      excludedHorror,
+      mixedRejectedComedy,
+      strongComedy,
+      strongDrama,
+      ...fillerMovies,
+    ]);
+
+    await service.ensureDeckForSession('session-1');
+
+    const createdDeck = moviesRepository.createDeckMovies.mock.calls[0]?.[1];
+    expect(createdDeck).toBeDefined();
+    expect(createdDeck).toHaveLength(300);
+    expect(createdDeck?.some((entry) => entry.movieId === 'movie-horror')).toBe(
+      false,
+    );
+    expect(
+      createdDeck?.some((entry) => {
+        return entry.movieId === 'movie-mixed-rejected-comedy';
+      }),
+    ).toBe(true);
+    expect(createdDeck?.[0]).toEqual({
+      movieId: 'movie-drama',
+      rank: 1,
+      score: 80,
+    });
+    expect(createdDeck?.[1]).toEqual({
+      movieId: 'movie-comedy',
+      rank: 2,
+      score: 80,
+    });
+    expect(createdDeck?.[2]).toEqual({
+      movieId: 'movie-mixed-rejected-comedy',
+      rank: 3,
+      score: 60,
+    });
+    expect(tmdbClient.discoverMovies.mock.calls).toHaveLength(0);
+  });
+
+  it('keeps movies that combine rejected genres with a participant preferred genre', async () => {
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    const { service, moviesRepository, preferencesRepository } =
+      createService();
+    const mixedCurrentSessionMovie = createMovie({
+      id: 'movie-current-session-mixed',
+      rating: 10,
+      releaseYear: 2025,
+      genreIds: [16, 12, 35, 27],
+    });
+    const onlyRejectedMovie = createMovie({
+      id: 'movie-only-rejected',
+      rating: 10,
+      releaseYear: 2025,
+      genreIds: [16, 27],
+    });
+    preferencesRepository.findActiveBySession.mockResolvedValue([
+      createPreference({
+        participantId: 'participant-1',
+        genreIds: [35, 16, 12],
+        excludedGenreIds: [28, 27, 10402],
+        minRating: 7,
+        releaseYearFrom: 2010,
+      }),
+      createPreference({
+        participantId: 'participant-2',
+        genreIds: [27],
+        excludedGenreIds: [16, 10402, 10751],
+        minRating: 6,
+        releaseYearFrom: 2020,
+      }),
+    ]);
+    moviesRepository.findCandidatePool.mockResolvedValue([
+      onlyRejectedMovie,
+      mixedCurrentSessionMovie,
+    ]);
+
+    await service.ensureDeckForSession('session-1');
+
+    expect(moviesRepository.createDeckMovies.mock.calls[0]?.[1]).toEqual([
+      {
+        movieId: 'movie-current-session-mixed',
+        rank: 1,
+        score: 90,
+      },
+    ]);
+  });
+
+  it('hard-filters movies outside selected years up to the current year', async () => {
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    const currentYear = new Date().getFullYear();
+    const { service, moviesRepository, preferencesRepository } =
+      createService();
+    preferencesRepository.findActiveBySession.mockResolvedValue([
+      createPreference({
+        participantId: 'participant-1',
+        genreIds: [18],
+        releaseYearFrom: currentYear - 10,
+      }),
+      createPreference({
+        participantId: 'participant-2',
+        genreIds: [35],
+        releaseYearFrom: currentYear - 5,
+      }),
+    ]);
+    moviesRepository.findCandidatePool.mockResolvedValue([
+      createMovie({
+        id: 'movie-too-old',
+        releaseYear: currentYear - 11,
+        genreIds: [18],
+      }),
+      createMovie({
+        id: 'movie-current',
+        releaseYear: currentYear,
+        genreIds: [35],
+      }),
+      createMovie({
+        id: 'movie-future',
+        releaseYear: currentYear + 1,
+        genreIds: [18],
+      }),
+      createMovie({
+        id: 'movie-unknown-year',
+        releaseYear: null,
+        genreIds: [18],
+      }),
+    ]);
+
+    await service.ensureDeckForSession('session-1');
+
+    expect(moviesRepository.createDeckMovies.mock.calls[0]?.[1]).toEqual([
+      {
+        movieId: 'movie-current',
+        rank: 1,
+        score: 50,
+      },
+    ]);
+  });
+
+  it('prefills the local movie pool before creating a small deck', async () => {
+    const { service, moviesRepository, tmdbClient } = createService();
+    moviesRepository.findCandidatePool
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([movie]);
     tmdbClient.discoverMovies.mockResolvedValue({
       page: 1,
       totalPages: 1,
@@ -93,19 +297,13 @@ describe('MoviesService', () => {
       ],
     });
 
-    await expect(service.getNextMovie('session-1', participant)).resolves.toEqual(
-      expect.objectContaining({
-        id: 'movie-1',
-        title: 'Fight Club',
-      }),
-    );
+    await service.ensureDeckForSession('session-1');
 
     expect(tmdbClient.discoverMovies.mock.calls[0]).toEqual([
       {
         genreIds: [18, 35],
-        minRating: 7,
-        releaseYearFrom: 2000,
-        releaseYearTo: 2020,
+        releaseYearFrom: 1990,
+        releaseYearTo: new Date().getFullYear(),
       },
       1,
     ]);
@@ -122,81 +320,12 @@ describe('MoviesService', () => {
       genres: ['драма'],
       payload: expect.objectContaining({ id: 550 }),
     });
-    expect(moviesRepository.assignCurrentMovie.mock.calls[0]?.[0]).toEqual({
-      sessionId: 'session-1',
-      participantId: 'participant-1',
-      movieId: 'movie-1',
-      tmdbPage: 1,
-    });
-  });
-
-  it('loads the next TMDB page when the current page is exhausted', async () => {
-    const { service, moviesRepository, tmdbClient } = createService({
-      cursor: {
-        id: 'cursor-1',
-        sessionId: 'session-1',
-        participantId: 'participant-1',
-        currentMovieId: null,
-        tmdbPage: 1,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        currentMovie: null,
-      },
-    });
-    moviesRepository.findNextForParticipant
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(movie);
-    tmdbClient.discoverMovies
-      .mockResolvedValueOnce({
-        page: 1,
-        totalPages: 2,
-        movies: [],
-      })
-      .mockResolvedValueOnce({
-        page: 2,
-        totalPages: 2,
-        movies: [{ id: 550, title: 'Fight Club', genre_ids: [18] }],
-      });
-
-    await expect(service.getNextMovie('session-1', participant)).resolves.toEqual(
-      expect.objectContaining({ id: 'movie-1' }),
-    );
-
-    expect(tmdbClient.discoverMovies.mock.calls[0]).toEqual([
-      expect.any(Object),
-      1,
+    expect(moviesRepository.createDeckMovies.mock.calls[0]?.[1]).toEqual([
+      expect.objectContaining({
+        movieId: 'movie-1',
+        rank: 1,
+      }),
     ]);
-    expect(tmdbClient.discoverMovies.mock.calls[1]).toEqual([
-      expect.any(Object),
-      2,
-    ]);
-    expect(moviesRepository.advanceCursor.mock.calls[0]?.[0]).toEqual({
-      sessionId: 'session-1',
-      participantId: 'participant-1',
-      tmdbPage: 2,
-    });
-    expect(moviesRepository.assignCurrentMovie.mock.calls[0]?.[0]).toEqual({
-      sessionId: 'session-1',
-      participantId: 'participant-1',
-      movieId: 'movie-1',
-      tmdbPage: 2,
-    });
-  });
-
-  it('returns null for incompatible shared release years', async () => {
-    const { service, moviesRepository, tmdbClient, preferencesRepository } =
-      createService();
-    preferencesRepository.findActiveBySession.mockResolvedValue([
-      createPreference({ releaseYearFrom: 2025, releaseYearTo: 2030 }),
-      createPreference({ releaseYearFrom: 2000, releaseYearTo: 2020 }),
-    ]);
-
-    await expect(service.getNextMovie('session-1', participant)).resolves.toBeNull();
-
-    expect(moviesRepository.findNextForParticipant.mock.calls).toHaveLength(0);
-    expect(tmdbClient.discoverMovies.mock.calls).toHaveLength(0);
   });
 
   it('clears the assigned movie', async () => {
@@ -243,22 +372,32 @@ describe('MoviesService', () => {
   });
 });
 
-function createService(options: {
-  ensureSelectionReady?: jest.Mock;
-  cursor?: Awaited<ReturnType<MoviesRepository['findCurrentCursor']>>;
-} = {}) {
+function createService(
+  options: {
+    ensureSelectionReady?: jest.Mock;
+    cursor?: Awaited<ReturnType<MoviesRepository['findCurrentCursor']>>;
+  } = {},
+) {
   const moviesRepository = {
+    countDeckMovies: jest.fn().mockResolvedValue(0),
+    createDeckMovies: jest.fn(),
+    findCandidatePool: jest.fn().mockResolvedValue([]),
+    findNextDeckMovieForParticipant: jest.fn(),
     findCurrentCursor: jest.fn().mockResolvedValue(options.cursor ?? null),
     hasParticipantSwipedMovie: jest.fn(),
-    findNextForParticipant: jest.fn(),
     upsertFromExternal: jest.fn(),
+    findById: jest.fn(),
     assignCurrentMovie: jest.fn(),
     advanceCursor: jest.fn(),
     clearCurrentMovie: jest.fn(),
   } as unknown as jest.Mocked<MoviesRepository>;
   const tmdbClient = {
     getGenres: jest.fn().mockResolvedValue([{ id: 18, name: 'драма' }]),
-    discoverMovies: jest.fn(),
+    discoverMovies: jest.fn().mockResolvedValue({
+      page: 1,
+      totalPages: 0,
+      movies: [],
+    }),
   } as unknown as jest.Mocked<TmdbClient>;
   const sessionsService = {
     ensureSelectionReady: options.ensureSelectionReady ?? jest.fn(),
@@ -266,16 +405,17 @@ function createService(options: {
   const preferencesRepository = {
     findActiveBySession: jest.fn().mockResolvedValue([
       createPreference({
+        participantId: 'participant-1',
         genreIds: [18],
+        excludedGenreIds: [27],
         minRating: 6,
         releaseYearFrom: 1990,
-        releaseYearTo: 2020,
       }),
       createPreference({
+        participantId: 'participant-2',
         genreIds: [35],
         minRating: 7,
         releaseYearFrom: 2000,
-        releaseYearTo: 2026,
       }),
     ]),
   } as unknown as jest.Mocked<PreferencesRepository>;
@@ -315,20 +455,23 @@ function createMovie(overrides: Partial<Movie> = {}): Movie {
   };
 }
 
-function createPreference(overrides: {
-  genreIds?: number[];
-  minRating?: number | null;
-  releaseYearFrom?: number | null;
-  releaseYearTo?: number | null;
-} = {}) {
+function createPreference(
+  overrides: {
+    participantId?: string;
+    genreIds?: number[];
+    excludedGenreIds?: number[];
+    minRating?: number | null;
+    releaseYearFrom?: number | null;
+  } = {},
+): SessionPreference {
   return {
-    id: 'preferences-id',
+    id: `preferences-${overrides.participantId ?? 'participant-id'}`,
     sessionId: 'session-1',
-    participantId: 'participant-id',
+    participantId: overrides.participantId ?? 'participant-id',
     genreIds: overrides.genreIds ?? [18],
+    excludedGenreIds: overrides.excludedGenreIds ?? [],
     minRating: overrides.minRating ?? null,
     releaseYearFrom: overrides.releaseYearFrom ?? null,
-    releaseYearTo: overrides.releaseYearTo ?? null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };

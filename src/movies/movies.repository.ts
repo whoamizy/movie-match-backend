@@ -1,43 +1,72 @@
 import { Injectable } from '@nestjs/common';
 import { Movie, ParticipantMovieCursor, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { MovieSearchCriteria } from './types/movie-search-criteria.type';
+
+export interface RankedDeckMovie {
+  movieId: string;
+  rank: number;
+  score: number;
+}
 
 @Injectable()
 export class MoviesRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async findNextForParticipant(
+  async countDeckMovies(sessionId: string): Promise<number> {
+    return this.prisma.sessionDeckMovie.count({
+      where: { sessionId },
+    });
+  }
+
+  async createDeckMovies(
     sessionId: string,
-    participantId: string,
-    criteria: MovieSearchCriteria,
-  ): Promise<Movie | null> {
-    return this.prisma.movie.findFirst({
-      where: {
-        swipes: {
-          none: {
-            sessionId,
-            participantId,
-          },
-        },
-        ...(criteria.genreIds.length > 0
-          ? { genreIds: { hasSome: criteria.genreIds } }
-          : {}),
-        ...(criteria.minRating !== undefined
-          ? { rating: { gte: criteria.minRating } }
-          : {}),
-        ...(criteria.releaseYearFrom !== undefined ||
-        criteria.releaseYearTo !== undefined
-          ? {
-              releaseYear: {
-                gte: criteria.releaseYearFrom,
-                lte: criteria.releaseYearTo,
-              },
-            }
-          : {}),
-      },
+    movies: RankedDeckMovie[],
+  ): Promise<void> {
+    if (movies.length === 0) {
+      return;
+    }
+
+    await this.prisma.sessionDeckMovie.createMany({
+      data: movies.map((movie) => ({
+        sessionId,
+        movieId: movie.movieId,
+        rank: movie.rank,
+        score: movie.score,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
+  async findCandidatePool(limit: number): Promise<Movie[]> {
+    return this.prisma.movie.findMany({
+      take: limit,
       orderBy: [{ rating: 'desc' }, { createdAt: 'desc' }],
     });
+  }
+
+  async findNextDeckMovieForParticipant(
+    sessionId: string,
+    participantId: string,
+  ): Promise<Movie | null> {
+    const deckMovie = await this.prisma.sessionDeckMovie.findFirst({
+      where: {
+        sessionId,
+        movie: {
+          swipes: {
+            none: {
+              sessionId,
+              participantId,
+            },
+          },
+        },
+      },
+      include: {
+        movie: true,
+      },
+      orderBy: { rank: 'asc' },
+    });
+
+    return deckMovie?.movie ?? null;
   }
 
   async upsertFromExternal(data: {

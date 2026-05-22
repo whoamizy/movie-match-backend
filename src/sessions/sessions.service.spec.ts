@@ -199,7 +199,9 @@ describe('SessionsService', () => {
       updatedAt: new Date(),
     });
     participantsRepository.countActiveBySession.mockResolvedValue(1);
-    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue(null);
+    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue(
+      null,
+    );
 
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
@@ -225,7 +227,9 @@ describe('SessionsService', () => {
       updatedAt: new Date(),
     });
     participantsRepository.countActiveBySession.mockResolvedValue(2);
-    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue(null);
+    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue(
+      null,
+    );
 
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
@@ -251,7 +255,9 @@ describe('SessionsService', () => {
       updatedAt: new Date(),
     });
     participantsRepository.countActiveBySession.mockResolvedValue(2);
-    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue(null);
+    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue(
+      null,
+    );
 
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
@@ -284,9 +290,9 @@ describe('SessionsService', () => {
       sessionId: 'session-1',
       participantId: 'participant-1',
       genreIds: [18],
+      excludedGenreIds: [27],
       minRating: 7,
       releaseYearFrom: null,
-      releaseYearTo: 2026,
       createdAt,
       updatedAt,
     });
@@ -310,9 +316,9 @@ describe('SessionsService', () => {
         sessionId: 'session-1',
         participantId: 'participant-1',
         genreIds: [18],
+        excludedGenreIds: [27],
         minRating: 7,
         releaseYearFrom: null,
-        releaseYearTo: 2026,
         createdAt: createdAt.toISOString(),
         updatedAt: updatedAt.toISOString(),
       },
@@ -336,9 +342,9 @@ describe('SessionsService', () => {
       sessionId: 'session-1',
       participantId: 'participant-1',
       genreIds: [18],
+      excludedGenreIds: [27],
       minRating: 7,
       releaseYearFrom: null,
-      releaseYearTo: 2026,
       createdAt,
       updatedAt,
     });
@@ -361,9 +367,9 @@ describe('SessionsService', () => {
         sessionId: 'session-1',
         participantId: 'participant-1',
         genreIds: [18],
+        excludedGenreIds: [27],
         minRating: 7,
         releaseYearFrom: null,
-        releaseYearTo: 2026,
         createdAt: createdAt.toISOString(),
         updatedAt: updatedAt.toISOString(),
       },
@@ -387,9 +393,9 @@ describe('SessionsService', () => {
       sessionId: 'session-1',
       participantId: 'participant-1',
       genreIds: [],
+      excludedGenreIds: [],
       minRating: null,
       releaseYearFrom: null,
-      releaseYearTo: null,
       createdAt: now,
       updatedAt: now,
     });
@@ -425,9 +431,9 @@ describe('SessionsService', () => {
       sessionId: 'session-1',
       participantId: 'participant-1',
       genreIds: [],
+      excludedGenreIds: [],
       minRating: null,
       releaseYearFrom: null,
-      releaseYearTo: null,
       createdAt: now,
       updatedAt: now,
     });
@@ -477,7 +483,9 @@ describe('SessionsService', () => {
       updatedAt: new Date(),
     });
     participantsRepository.countActiveBySession.mockResolvedValue(0);
-    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue(null);
+    selectionStateRepository.findPreferencesByParticipant.mockResolvedValue(
+      null,
+    );
 
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
