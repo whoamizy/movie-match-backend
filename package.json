@@ -17,6 +17,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:push": "prisma db push",
     "prisma:studio": "prisma studio",
+    "prisma:cleanup-non-russian-movies": "prisma db execute --schema prisma/schema.prisma --file prisma/cleanup-non-russian-movies.sql",
     "docker:up": "docker compose up --build",
     "docker:down": "docker compose down",
     "docker:logs": "docker compose logs -f backend"

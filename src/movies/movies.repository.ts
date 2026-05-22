@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Movie, ParticipantMovieCursor, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { hasRussianTitle } from './movie-title.util';
 
 export interface RankedDeckMovie {
   movieId: string;
@@ -38,17 +39,19 @@ export class MoviesRepository {
   }
 
   async findCandidatePool(limit: number): Promise<Movie[]> {
-    return this.prisma.movie.findMany({
+    const movies = await this.prisma.movie.findMany({
       take: limit,
       orderBy: [{ rating: 'desc' }, { createdAt: 'desc' }],
     });
+
+    return movies.filter((movie) => hasRussianTitle(movie.title));
   }
 
   async findNextDeckMovieForParticipant(
     sessionId: string,
     participantId: string,
   ): Promise<Movie | null> {
-    const deckMovie = await this.prisma.sessionDeckMovie.findFirst({
+    const deckMovies = await this.prisma.sessionDeckMovie.findMany({
       where: {
         sessionId,
         movie: {
@@ -64,9 +67,13 @@ export class MoviesRepository {
         movie: true,
       },
       orderBy: { rank: 'asc' },
+      take: 1000,
     });
 
-    return deckMovie?.movie ?? null;
+    return (
+      deckMovies.find((deckMovie) => hasRussianTitle(deckMovie.movie.title))
+        ?.movie ?? null
+    );
   }
 
   async upsertFromExternal(data: {

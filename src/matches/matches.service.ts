@@ -3,6 +3,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Movie } from '@prisma/client';
 import { MovieCard } from '../common/types/movie-card.type';
 import { ParticipantContext } from '../common/types/participant-context.type';
+import { hasRussianTitle } from '../movies/movie-title.util';
 import { MoviesService } from '../movies/movies.service';
 import { SessionsService } from '../sessions/sessions.service';
 import {
@@ -24,6 +25,10 @@ export class MatchesService {
     sessionId: string,
     movie: Movie,
   ): Promise<MovieCard | null> {
+    if (!hasRussianTitle(movie.title)) {
+      return null;
+    }
+
     const likesCount = await this.matchesRepository.countLikes(sessionId, movie.id);
 
     if (likesCount < 2) {
@@ -50,6 +55,9 @@ export class MatchesService {
     );
     const matches = await this.matchesRepository.findBySession(sessionId);
 
-    return matches.map((match) => this.moviesService.toCard(match.movie as Movie));
+    return matches
+      .map((match) => match.movie as Movie)
+      .filter((movie) => hasRussianTitle(movie.title))
+      .map((movie) => this.moviesService.toCard(movie));
   }
 }

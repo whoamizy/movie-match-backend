@@ -83,6 +83,7 @@ describe('TmdbClient', () => {
     expect(url).toBeInstanceOf(URL);
     expect((url as URL).pathname).toBe('/3/discover/movie');
     expect((url as URL).searchParams.get('language')).toBe('ru-RU');
+    expect((url as URL).searchParams.get('region')).toBe('RU');
     expect((url as URL).searchParams.get('page')).toBe('2');
     expect((url as URL).searchParams.get('include_adult')).toBe('false');
     expect((url as URL).searchParams.get('sort_by')).toBe('popularity.desc');

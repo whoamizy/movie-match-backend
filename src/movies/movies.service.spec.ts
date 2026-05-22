@@ -18,7 +18,7 @@ describe('MoviesService', () => {
   const movie = createMovie({
     id: 'movie-1',
     poiskinoId: '550',
-    title: 'Fight Club',
+    title: 'Бойцовский клуб',
     rating: 8.4,
     releaseYear: 1999,
     genreIds: [18],
@@ -46,16 +46,18 @@ describe('MoviesService', () => {
     await expect(
       service.getNextMovie('session-1', participant),
     ).resolves.toEqual({
-      id: 'movie-1',
-      poiskinoId: '550',
-      title: 'Fight Club',
-      originalTitle: null,
-      description: null,
-      posterUrl: null,
-      rating: 8.4,
-      releaseYear: 1999,
-      durationMinutes: null,
-      genres: ['драма'],
+      movie: {
+        id: 'movie-1',
+        poiskinoId: '550',
+        title: 'Бойцовский клуб',
+        originalTitle: null,
+        description: null,
+        posterUrl: null,
+        rating: 8.4,
+        releaseYear: 1999,
+        durationMinutes: null,
+        genres: ['драма'],
+      },
     });
 
     expect(moviesRepository.countDeckMovies.mock.calls).toHaveLength(0);
@@ -85,8 +87,10 @@ describe('MoviesService', () => {
       service.getNextMovie('session-1', participant),
     ).resolves.toEqual(
       expect.objectContaining({
-        id: 'movie-1',
-        title: 'Fight Club',
+        movie: expect.objectContaining({
+          id: 'movie-1',
+          title: 'Бойцовский клуб',
+        }),
       }),
     );
 
@@ -100,6 +104,20 @@ describe('MoviesService', () => {
       tmdbPage: 1,
     });
     expect(tmdbClient.discoverMovies.mock.calls).toHaveLength(0);
+  });
+
+  it('returns null when the current participant has no next movie', async () => {
+    const { service, moviesRepository } = createService();
+    moviesRepository.countDeckMovies.mockResolvedValue(1);
+    moviesRepository.findNextDeckMovieForParticipant.mockResolvedValue(null);
+
+    await expect(service.getNextMovie('session-1', participant)).resolves.toEqual({
+      movie: null,
+    });
+
+    expect(
+      moviesRepository.findNextDeckMovieForParticipant.mock.calls[0],
+    ).toEqual(['session-1', 'participant-1']);
   });
 
   it('creates a scored room deck and soft-excludes movies with only rejected genres', async () => {
@@ -286,7 +304,7 @@ describe('MoviesService', () => {
       movies: [
         {
           id: 550,
-          title: ' Fight Club ',
+          title: ' Бойцовский клуб ',
           original_title: 'Fight Club',
           overview: 'Underground club.',
           poster_path: '/poster.jpg',
@@ -309,7 +327,7 @@ describe('MoviesService', () => {
     ]);
     expect(moviesRepository.upsertFromExternal.mock.calls[0]?.[0]).toEqual({
       poiskinoId: '550',
-      title: 'Fight Club',
+      title: 'Бойцовский клуб',
       originalTitle: 'Fight Club',
       description: 'Underground club.',
       posterUrl: 'https://image.tmdb.org/t/p/w500/poster.jpg',
@@ -326,6 +344,82 @@ describe('MoviesService', () => {
         rank: 1,
       }),
     ]);
+  });
+
+  it('skips TMDB movies without Russian titles', async () => {
+    const { service, moviesRepository, tmdbClient } = createService();
+    moviesRepository.findCandidatePool.mockResolvedValue([]);
+    tmdbClient.discoverMovies.mockResolvedValue({
+      page: 1,
+      totalPages: 1,
+      movies: [
+        {
+          id: 550,
+          title: 'Fight Club',
+          original_title: 'Fight Club',
+          overview: 'Underground club.',
+          poster_path: '/poster.jpg',
+          vote_average: 8.4,
+          release_date: '1999-10-15',
+          genre_ids: [18],
+        },
+      ],
+    });
+
+    await service.ensureDeckForSession('session-1');
+
+    expect(moviesRepository.upsertFromExternal.mock.calls).toHaveLength(0);
+    expect(moviesRepository.createDeckMovies.mock.calls).toHaveLength(0);
+  });
+
+  it('does not use original title as a fallback for missing Russian title', async () => {
+    const { service, moviesRepository, tmdbClient } = createService();
+    moviesRepository.findCandidatePool.mockResolvedValue([]);
+    tmdbClient.discoverMovies.mockResolvedValue({
+      page: 1,
+      totalPages: 1,
+      movies: [
+        {
+          id: 550,
+          title: '',
+          original_title: 'Бойцовский клуб',
+          genre_ids: [18],
+        },
+      ],
+    });
+
+    await service.ensureDeckForSession('session-1');
+
+    expect(moviesRepository.upsertFromExternal.mock.calls).toHaveLength(0);
+  });
+
+  it('does not add cached movies without Russian titles to a deck', async () => {
+    const { service, moviesRepository, tmdbClient } = createService();
+    moviesRepository.findCandidatePool.mockResolvedValue([
+      createMovie({
+        id: 'movie-english',
+        title: 'Fight Club',
+        rating: 9,
+        releaseYear: 1999,
+        genreIds: [18],
+      }),
+      createMovie({
+        id: 'movie-russian',
+        title: 'Бойцовский клуб',
+        rating: 8,
+        releaseYear: 1999,
+        genreIds: [18],
+      }),
+    ]);
+
+    await service.ensureDeckForSession('session-1');
+
+    expect(moviesRepository.createDeckMovies.mock.calls[0]?.[1]).toEqual([
+      expect.objectContaining({
+        movieId: 'movie-russian',
+      }),
+    ]);
+    expect(tmdbClient.discoverMovies.mock.calls).toHaveLength(1);
   });
 
   it('clears the assigned movie', async () => {
@@ -439,7 +533,7 @@ function createMovie(overrides: Partial<Movie> = {}): Movie {
   return {
     id: 'movie-id',
     poiskinoId: 'poiskino-id',
-    title: 'Movie',
+    title: 'Фильм',
     originalTitle: null,
     description: null,
     posterUrl: null,
