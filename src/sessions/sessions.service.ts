@@ -7,8 +7,10 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { randomBytes } from 'node:crypto';
-import { SessionStatus } from '@prisma/client';
+import { Movie, SessionStatus } from '@prisma/client';
+import { MovieCard } from '../common/types/movie-card.type';
 import { ParticipantContext } from '../common/types/participant-context.type';
+import { hasRussianTitle } from '../movies/movie-title.util';
 import { ParticipantsRepository } from '../participants/participants.repository';
 import { ParticipantsService } from '../participants/participants.service';
 import { CreateSessionDto } from './dto/create-session.dto';
@@ -221,6 +223,7 @@ export class SessionsService implements OnModuleDestroy {
         preferences: preferences
           ? this.buildSelectionPreferencesResponse(preferences)
           : null,
+        matchedMovie: null,
       };
     }
 
@@ -234,6 +237,7 @@ export class SessionsService implements OnModuleDestroy {
         preferences: preferences
           ? this.buildSelectionPreferencesResponse(preferences)
           : null,
+        matchedMovie: null,
       };
     }
 
@@ -241,6 +245,7 @@ export class SessionsService implements OnModuleDestroy {
       return {
         stage: SelectionStage.FILTERS,
         preferences: null,
+        matchedMovie: null,
       };
     }
 
@@ -252,15 +257,29 @@ export class SessionsService implements OnModuleDestroy {
       return {
         stage: SelectionStage.WAITING_PARTNER_FILTERS,
         preferences: this.buildSelectionPreferencesResponse(preferences),
+        matchedMovie: null,
       };
     }
 
     const matchesCount = await this.sessionsRepository.countMatches(sessionId);
+    if (matchesCount > 0) {
+      const match =
+        await this.selectionStateRepository.findFirstMatchBySession(sessionId);
+
+      return {
+        stage: SelectionStage.MATCHED,
+        preferences: this.buildSelectionPreferencesResponse(preferences),
+        matchedMovie:
+          match?.movie && hasRussianTitle(match.movie.title)
+            ? this.buildMovieCard(match.movie)
+            : null,
+      };
+    }
 
     return {
-      stage:
-        matchesCount > 0 ? SelectionStage.MATCHED : SelectionStage.CHOOSING,
+      stage: SelectionStage.CHOOSING,
       preferences: this.buildSelectionPreferencesResponse(preferences),
+      matchedMovie: null,
     };
   }
 
@@ -493,6 +512,21 @@ export class SessionsService implements OnModuleDestroy {
       this.configService.get<string>('app.frontendOrigin') ??
       'http://localhost:3000';
     return `${frontendOrigin.replace(/\/$/, '')}/join/${inviteCode}`;
+  }
+
+  private buildMovieCard(movie: Movie): MovieCard {
+    return {
+      id: movie.id,
+      poiskinoId: movie.poiskinoId,
+      title: movie.title,
+      originalTitle: movie.originalTitle,
+      description: movie.description,
+      posterUrl: movie.posterUrl,
+      rating: movie.rating,
+      releaseYear: movie.releaseYear,
+      durationMinutes: movie.durationMinutes,
+      genres: movie.genres,
+    };
   }
 
   private resolveStatusAfterLeave(

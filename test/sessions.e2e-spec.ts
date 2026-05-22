@@ -148,6 +148,23 @@ describe('sessions REST contract', () => {
                 .length,
             ),
           ),
+          findFirst: jest.fn(
+            ({
+              where,
+            }: {
+              where: { sessionId: string };
+              include: { movie: true };
+              orderBy: { createdAt: 'asc' };
+            }) =>
+              Promise.resolve(
+                matches
+                  .filter((match) => match.sessionId === where.sessionId)
+                  .sort(
+                    (left, right) =>
+                      left.createdAt.getTime() - right.createdAt.getTime(),
+                  )[0] ?? null,
+              ),
+          ),
         },
       })
       .compile();
@@ -277,6 +294,7 @@ describe('sessions REST contract', () => {
     expect(filtersResponse.body).toEqual({
       stage: 'FILTERS',
       preferences: null,
+      matchedMovie: null,
     });
 
     const createdAt = new Date('2026-01-01T00:00:00.000Z');
@@ -311,6 +329,7 @@ describe('sessions REST contract', () => {
         createdAt: createdAt.toISOString(),
         updatedAt: updatedAt.toISOString(),
       },
+      matchedMovie: null,
     });
 
     sessionPreferences.push({
@@ -337,6 +356,22 @@ describe('sessions REST contract', () => {
       sessionId: createResponse.body.sessionId,
       movieId: 'movie-1',
       createdAt: new Date(),
+      movie: {
+        id: 'movie-1',
+        poiskinoId: 'pk-1',
+        title: 'Схватка',
+        originalTitle: 'Heat',
+        description: 'A heist movie',
+        posterUrl: 'https://example.com/poster.jpg',
+        rating: 8.2,
+        releaseYear: 1995,
+        durationMinutes: 170,
+        genreIds: [80],
+        genres: ['crime'],
+        payload: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
     });
 
     const matchedResponse = await request(httpServer)
@@ -345,6 +380,18 @@ describe('sessions REST contract', () => {
       .expect(200);
 
     expect(matchedResponse.body.stage).toBe('MATCHED');
+    expect(matchedResponse.body.matchedMovie).toEqual({
+      id: 'movie-1',
+      poiskinoId: 'pk-1',
+      title: 'Схватка',
+      originalTitle: 'Heat',
+      description: 'A heist movie',
+      posterUrl: 'https://example.com/poster.jpg',
+      rating: 8.2,
+      releaseYear: 1995,
+      durationMinutes: 170,
+      genres: ['crime'],
+    });
   });
 
   it('rejects selection state requests without participant token', async () => {
