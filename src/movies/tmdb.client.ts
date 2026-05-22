@@ -88,6 +88,7 @@ export class TmdbClient {
 
     const url = new URL('/3/discover/movie', this.config.baseUrl);
     url.searchParams.set('language', this.config.language);
+    url.searchParams.set('region', 'RU');
     url.searchParams.set('page', String(page));
     url.searchParams.set('include_adult', 'false');
     url.searchParams.set('sort_by', 'popularity.desc');

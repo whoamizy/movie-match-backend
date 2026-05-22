@@ -5,6 +5,7 @@ import { ParticipantContext } from '../common/types/participant-context.type';
 import { PreferencesRepository } from '../preferences/preferences.repository';
 import { SessionsService } from '../sessions/sessions.service';
 import { MoviesRepository } from './movies.repository';
+import { hasRussianTitle } from './movie-title.util';
 import { TmdbClient, TmdbGenre, TmdbMovie } from './tmdb.client';
 
 export interface MovieGenre {
@@ -49,13 +50,17 @@ export class MoviesService {
       participant.id,
     );
     if (cursor?.currentMovie) {
-      const isSwiped = await this.moviesRepository.hasParticipantSwipedMovie(
-        sessionId,
-        participant.id,
-        cursor.currentMovie.id,
-      );
-      if (!isSwiped) {
-        return this.toCard(cursor.currentMovie);
+      if (!hasRussianTitle(cursor.currentMovie.title)) {
+        await this.clearCurrentMovie(sessionId, participant.id);
+      } else {
+        const isSwiped = await this.moviesRepository.hasParticipantSwipedMovie(
+          sessionId,
+          participant.id,
+          cursor.currentMovie.id,
+        );
+        if (!isSwiped) {
+          return this.toCard(cursor.currentMovie);
+        }
       }
     }
 
@@ -89,7 +94,7 @@ export class MoviesService {
 
   async ensureMovieExists(movieId: string): Promise<Movie> {
     const movie = await this.moviesRepository.findById(movieId);
-    if (!movie) {
+    if (!movie || !hasRussianTitle(movie.title)) {
       throw new NotFoundException('Movie not found');
     }
 
@@ -214,13 +219,14 @@ export class MoviesService {
     genres: string[];
     payload: Prisma.InputJsonValue;
   } | null {
-    if (!movie.id || !movie.title?.trim()) {
+    const title = movie.title?.trim();
+    if (!movie.id || !title || !hasRussianTitle(title)) {
       return null;
     }
 
     return {
       poiskinoId: String(movie.id),
-      title: movie.title.trim(),
+      title,
       originalTitle: movie.original_title?.trim() || null,
       description: movie.overview?.trim() || null,
       posterUrl: movie.poster_path
@@ -300,6 +306,7 @@ export class MoviesService {
     return movies
       .filter((movie) => {
         return (
+          hasRussianTitle(movie.title) &&
           !this.hasOnlyExcludedGenres(movie.genreIds, excludedGenreIds) &&
           this.isAllowedByYear(movie.releaseYear, preferences, currentYear)
         );
