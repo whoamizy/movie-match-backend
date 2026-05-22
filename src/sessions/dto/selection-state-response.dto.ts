@@ -1,3 +1,5 @@
+import { MovieCard } from '../../common/types/movie-card.type';
+
 export enum SelectionStage {
   WAITING = 'WAITING',
   FILTERS = 'FILTERS',
@@ -22,4 +24,5 @@ export interface SelectionPreferencesResponse {
 export interface SelectionStateResponse {
   stage: SelectionStage;
   preferences: SelectionPreferencesResponse | null;
+  matchedMovie: MovieCard | null;
 }

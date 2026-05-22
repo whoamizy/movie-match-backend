@@ -41,6 +41,7 @@ describe('SessionsService', () => {
     selectionStateRepository = {
       findPreferencesByParticipant: jest.fn(),
       countActiveParticipantsWithPreferences: jest.fn(),
+      findFirstMatchBySession: jest.fn(),
     } as unknown as jest.Mocked<SelectionStateRepository>;
     const configService = {
       get: jest.fn().mockReturnValue('http://localhost:3000'),
@@ -214,6 +215,7 @@ describe('SessionsService', () => {
     expect(result).toEqual({
       stage: SelectionStage.WAITING,
       preferences: null,
+      matchedMovie: null,
     });
   });
 
@@ -242,6 +244,7 @@ describe('SessionsService', () => {
     expect(result).toEqual({
       stage: SelectionStage.WAITING,
       preferences: null,
+      matchedMovie: null,
     });
   });
 
@@ -270,6 +273,7 @@ describe('SessionsService', () => {
     expect(result).toEqual({
       stage: SelectionStage.FILTERS,
       preferences: null,
+      matchedMovie: null,
     });
   });
 
@@ -322,6 +326,7 @@ describe('SessionsService', () => {
         createdAt: createdAt.toISOString(),
         updatedAt: updatedAt.toISOString(),
       },
+      matchedMovie: null,
     });
   });
 
@@ -373,6 +378,7 @@ describe('SessionsService', () => {
         createdAt: createdAt.toISOString(),
         updatedAt: updatedAt.toISOString(),
       },
+      matchedMovie: null,
     });
     expect(sessionsRepository.countMatches.mock.calls).toHaveLength(0);
   });
@@ -403,6 +409,28 @@ describe('SessionsService', () => {
       2,
     );
     sessionsRepository.countMatches.mockResolvedValue(1);
+    selectionStateRepository.findFirstMatchBySession.mockResolvedValue({
+      id: 'match-1',
+      sessionId: 'session-1',
+      movieId: 'movie-1',
+      createdAt: now,
+      movie: {
+        id: 'movie-1',
+        poiskinoId: 'pk-1',
+        title: 'Схватка',
+        originalTitle: 'Heat',
+        description: 'A heist movie',
+        posterUrl: 'https://example.com/poster.jpg',
+        rating: 8.2,
+        releaseYear: 1995,
+        durationMinutes: 170,
+        genreIds: [80],
+        genres: ['crime'],
+        payload: null,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
 
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
@@ -412,7 +440,35 @@ describe('SessionsService', () => {
       leftAt: null,
     });
 
-    expect(result.stage).toBe(SelectionStage.MATCHED);
+    expect(result).toEqual({
+      stage: SelectionStage.MATCHED,
+      preferences: {
+        id: 'preferences-1',
+        sessionId: 'session-1',
+        participantId: 'participant-1',
+        genreIds: [],
+        excludedGenreIds: [],
+        minRating: null,
+        releaseYearFrom: null,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      },
+      matchedMovie: {
+        id: 'movie-1',
+        poiskinoId: 'pk-1',
+        title: 'Схватка',
+        originalTitle: 'Heat',
+        description: 'A heist movie',
+        posterUrl: 'https://example.com/poster.jpg',
+        rating: 8.2,
+        releaseYear: 1995,
+        durationMinutes: 170,
+        genres: ['crime'],
+      },
+    });
+    expect(selectionStateRepository.findFirstMatchBySession.mock.calls[0]).toEqual([
+      'session-1',
+    ]);
   });
 
   it('returns finished selection state before matched for completed sessions', async () => {
@@ -447,6 +503,7 @@ describe('SessionsService', () => {
     });
 
     expect(result.stage).toBe(SelectionStage.FINISHED);
+    expect(result.matchedMovie).toBeNull();
     expect(sessionsRepository.countMatches.mock.calls).toHaveLength(0);
   });
 
@@ -498,6 +555,7 @@ describe('SessionsService', () => {
     expect(result).toEqual({
       stage: SelectionStage.FINISHED,
       preferences: null,
+      matchedMovie: null,
     });
   });
 

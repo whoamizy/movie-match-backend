@@ -1,7 +1,6 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Prisma, SwipeDecision } from '@prisma/client';
-import { MovieCard } from '../common/types/movie-card.type';
 import { ParticipantContext } from '../common/types/participant-context.type';
 import { MatchesService } from '../matches/matches.service';
 import { MoviesService } from '../movies/movies.service';
@@ -15,7 +14,6 @@ import { SwipesRepository } from './swipes.repository';
 
 export interface SwipeResponse {
   swipeId: string;
-  matchedMovie: MovieCard | null;
 }
 
 @Injectable()
@@ -54,14 +52,12 @@ export class SwipesService {
       );
       await this.moviesService.clearCurrentMovie(sessionId, participant.id);
 
-      const matchedMovie =
-        decision === SwipeDecision.LIKE
-          ? await this.matchesService.createIfBothLiked(sessionId, movie)
-          : null;
+      if (decision === SwipeDecision.LIKE) {
+        await this.matchesService.createIfBothLiked(sessionId, movie);
+      }
 
       return {
         swipeId: swipe.id,
-        matchedMovie,
       };
     } catch (error) {
       if (
