@@ -4,9 +4,9 @@ import { PrismaService } from '../prisma/prisma.service';
 
 export interface PreferencesPersistenceInput {
   genreIds: number[];
+  excludedGenreIds: number[];
   minRating?: number;
   releaseYearFrom?: number;
-  releaseYearTo?: number;
 }
 
 @Injectable()
@@ -31,5 +31,16 @@ export class PreferencesRepository {
 
   async findBySession(sessionId: string): Promise<SessionPreference[]> {
     return this.prisma.sessionPreference.findMany({ where: { sessionId } });
+  }
+
+  async findActiveBySession(sessionId: string): Promise<SessionPreference[]> {
+    return this.prisma.sessionPreference.findMany({
+      where: {
+        sessionId,
+        participant: {
+          leftAt: null,
+        },
+      },
+    });
   }
 }

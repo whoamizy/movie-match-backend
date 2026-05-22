@@ -12,9 +12,9 @@ export interface SelectionPreferencesResponse {
   sessionId: string;
   participantId: string;
   genreIds: number[];
+  excludedGenreIds: number[];
   minRating: number | null;
   releaseYearFrom: number | null;
-  releaseYearTo: number | null;
   createdAt: string;
   updatedAt: string;
 }

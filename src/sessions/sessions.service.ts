@@ -35,7 +35,10 @@ import { SessionsRepository } from './sessions.repository';
 
 @Injectable()
 export class SessionsService implements OnModuleDestroy {
-  private readonly closeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly closeTimers = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >();
   private readonly closeDelayMs = 30_000;
 
   constructor(
@@ -114,8 +117,9 @@ export class SessionsService implements OnModuleDestroy {
       };
     }
 
-    const participantsCount =
-      await this.participantsRepository.countBySession(session.id);
+    const participantsCount = await this.participantsRepository.countBySession(
+      session.id,
+    );
 
     if (participantsCount >= 2) {
       throw new ConflictException('Session already has two participants');
@@ -149,7 +153,9 @@ export class SessionsService implements OnModuleDestroy {
   }
 
   async getCurrent(participant: ParticipantContext): Promise<SessionResponse> {
-    const session = await this.sessionsRepository.findById(participant.sessionId);
+    const session = await this.sessionsRepository.findById(
+      participant.sessionId,
+    );
     if (!session) {
       throw new NotFoundException('Session not found');
     }
@@ -326,7 +332,9 @@ export class SessionsService implements OnModuleDestroy {
       ),
     ]);
 
-    return participantsCount >= 2 && activePreferencesCount >= participantsCount;
+    return (
+      participantsCount >= 2 && activePreferencesCount >= participantsCount
+    );
   }
 
   async selectFinalMovie(
@@ -392,7 +400,9 @@ export class SessionsService implements OnModuleDestroy {
   }
 
   async rejoin(participant: ParticipantContext): Promise<ParticipantContext> {
-    const session = await this.sessionsRepository.findById(participant.sessionId);
+    const session = await this.sessionsRepository.findById(
+      participant.sessionId,
+    );
     if (!session) {
       throw new NotFoundException('Session not found');
     }
@@ -423,16 +433,18 @@ export class SessionsService implements OnModuleDestroy {
     const activeParticipant = storedParticipant.leftAt
       ? await this.participantsRepository.markActive(storedParticipant.id)
       : storedParticipant;
-    const nextActiveParticipantsCount =
-      storedParticipant.leftAt
-        ? activeParticipantsCount + 1
-        : activeParticipantsCount;
+    const nextActiveParticipantsCount = storedParticipant.leftAt
+      ? activeParticipantsCount + 1
+      : activeParticipantsCount;
 
     if (
       nextActiveParticipantsCount >= 2 &&
       session.status === SessionStatus.WAITING
     ) {
-      await this.sessionsRepository.updateStatus(session.id, SessionStatus.READY);
+      await this.sessionsRepository.updateStatus(
+        session.id,
+        SessionStatus.READY,
+      );
       this.emitSessionUpdated(session.id, SessionStatus.READY);
     }
 
@@ -448,7 +460,8 @@ export class SessionsService implements OnModuleDestroy {
   private async generateInviteCode(): Promise<string> {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const inviteCode = randomBytes(5).toString('base64url');
-      const existing = await this.sessionsRepository.findByInviteCode(inviteCode);
+      const existing =
+        await this.sessionsRepository.findByInviteCode(inviteCode);
       if (!existing) {
         return inviteCode;
       }
@@ -563,9 +576,9 @@ export class SessionsService implements OnModuleDestroy {
     sessionId: string;
     participantId: string;
     genreIds: number[];
+    excludedGenreIds: number[];
     minRating: number | null;
     releaseYearFrom: number | null;
-    releaseYearTo: number | null;
     createdAt: Date;
     updatedAt: Date;
   }): SelectionPreferencesResponse {
@@ -574,9 +587,9 @@ export class SessionsService implements OnModuleDestroy {
       sessionId: preferences.sessionId,
       participantId: preferences.participantId,
       genreIds: preferences.genreIds,
+      excludedGenreIds: preferences.excludedGenreIds,
       minRating: preferences.minRating,
       releaseYearFrom: preferences.releaseYearFrom,
-      releaseYearTo: preferences.releaseYearTo,
       createdAt: preferences.createdAt.toISOString(),
       updatedAt: preferences.updatedAt.toISOString(),
     };

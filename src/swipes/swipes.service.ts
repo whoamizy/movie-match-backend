@@ -52,6 +52,7 @@ export class SwipesService {
         SWIPE_CREATED_EVENT,
         new SwipeCreatedEvent(sessionId, participant.id, dto.movieId, decision),
       );
+      await this.moviesService.clearCurrentMovie(sessionId, participant.id);
 
       const matchedMovie =
         decision === SwipeDecision.LIKE

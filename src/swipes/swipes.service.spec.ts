@@ -32,6 +32,7 @@ describe('SwipesService', () => {
       rating: 8.2,
       releaseYear: 1995,
       durationMinutes: 170,
+      genreIds: [80],
       genres: ['crime'],
       payload: null,
       createdAt: new Date(),
@@ -39,6 +40,7 @@ describe('SwipesService', () => {
     };
     const moviesService = {
       ensureMovieExists: jest.fn().mockResolvedValue(movie),
+      clearCurrentMovie: jest.fn(),
     } as unknown as jest.Mocked<MoviesService>;
     const matchedMovie = {
       id: 'movie-1',
@@ -83,5 +85,9 @@ describe('SwipesService', () => {
       decision: SwipeDecision.LIKE,
     });
     expect(result.matchedMovie).toEqual(matchedMovie);
+    expect(moviesService.clearCurrentMovie.mock.calls[0]).toEqual([
+      'session-1',
+      'participant-1',
+    ]);
   });
 });

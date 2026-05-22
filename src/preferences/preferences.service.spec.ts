@@ -12,9 +12,9 @@ describe('PreferencesService', () => {
       sessionId: 'session-1',
       participantId: 'participant-1',
       genreIds: [18],
+      excludedGenreIds: [27],
       minRating: 7,
       releaseYearFrom: null,
-      releaseYearTo: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -46,20 +46,17 @@ describe('PreferencesService', () => {
       },
       {
         genreIds: [18],
+        excludedGenreIds: [27],
         minRating: 7,
       },
     );
 
-    expect(upsert).toHaveBeenCalledWith(
-      'session-1',
-      'participant-1',
-      {
-        genreIds: [18],
-        minRating: 7,
-        releaseYearFrom: undefined,
-        releaseYearTo: undefined,
-      },
-    );
+    expect(upsert).toHaveBeenCalledWith('session-1', 'participant-1', {
+      genreIds: [18],
+      excludedGenreIds: [27],
+      minRating: 7,
+      releaseYearFrom: undefined,
+    });
     expect(eventEmitter.emit.mock.calls[0]).toEqual([
       PREFERENCES_UPDATED_EVENT,
       expect.objectContaining({
