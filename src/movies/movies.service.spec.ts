@@ -1,4 +1,5 @@
 import { Movie, SessionPreference } from '@prisma/client';
+import { NotFoundException } from '@nestjs/common';
 import { ParticipantContext } from '../common/types/participant-context.type';
 import { PreferencesRepository } from '../preferences/preferences.repository';
 import { SessionsService } from '../sessions/sessions.service';
@@ -100,6 +101,20 @@ describe('MoviesService', () => {
       tmdbPage: 1,
     });
     expect(tmdbClient.discoverMovies.mock.calls).toHaveLength(0);
+  });
+
+  it('throws not found when the current participant has no next movie', async () => {
+    const { service, moviesRepository } = createService();
+    moviesRepository.countDeckMovies.mockResolvedValue(1);
+    moviesRepository.findNextDeckMovieForParticipant.mockResolvedValue(null);
+
+    await expect(service.getNextMovie('session-1', participant)).rejects.toThrow(
+      new NotFoundException('Next movie not found'),
+    );
+
+    expect(
+      moviesRepository.findNextDeckMovieForParticipant.mock.calls[0],
+    ).toEqual(['session-1', 'participant-1']);
   });
 
   it('creates a scored room deck and soft-excludes movies with only rejected genres', async () => {

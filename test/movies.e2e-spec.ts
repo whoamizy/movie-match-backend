@@ -1,7 +1,7 @@
 import {
   ExecutionContext,
   INestApplication,
-  NotImplementedException,
+  NotFoundException,
   ValidationPipe,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -26,11 +26,7 @@ describe('movies REST contract', () => {
             }),
             getNextMovie: jest
               .fn()
-              .mockRejectedValue(
-                new NotImplementedException(
-                  'Movie loading is not implemented for TMDB yet',
-                ),
-              ),
+              .mockRejectedValue(new NotFoundException('Next movie not found')),
           },
         },
       ],
@@ -77,17 +73,15 @@ describe('movies REST contract', () => {
     });
   });
 
-  it('returns not implemented for next movie while TMDB loading is pending', async () => {
+  it('returns not found when there is no next movie', async () => {
     const httpServer = app.getHttpServer() as Server;
 
     await request(httpServer)
       .get('/api/v1/sessions/session-1/movies/next')
       .set('Cookie', 'participantToken=participant-token')
-      .expect(501)
+      .expect(404)
       .expect(({ body }) => {
-        expect(body.message).toBe(
-          'Movie loading is not implemented for TMDB yet',
-        );
+        expect(body.message).toBe('Next movie not found');
       });
   });
 });

@@ -42,7 +42,7 @@ export class MoviesService {
   async getNextMovie(
     sessionId: string,
     participant: ParticipantContext,
-  ): Promise<MovieCard | null> {
+  ): Promise<MovieCard> {
     await this.sessionsService.ensureSelectionReady(sessionId, participant);
 
     const cursor = await this.moviesRepository.findCurrentCursor(
@@ -72,7 +72,7 @@ export class MoviesService {
         participant.id,
       );
     if (!nextMovie) {
-      return null;
+      throw new NotFoundException('Next movie not found');
     }
 
     await this.moviesRepository.assignCurrentMovie({
