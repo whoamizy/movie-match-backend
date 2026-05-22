@@ -1,7 +1,6 @@
 import {
   ExecutionContext,
   INestApplication,
-  NotFoundException,
   ValidationPipe,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -24,9 +23,7 @@ describe('movies REST contract', () => {
             getGenres: jest.fn().mockResolvedValue({
               genres: [{ id: 18, name: 'драма' }],
             }),
-            getNextMovie: jest
-              .fn()
-              .mockRejectedValue(new NotFoundException('Next movie not found')),
+            getNextMovie: jest.fn().mockResolvedValue({ movie: null }),
           },
         },
       ],
@@ -73,15 +70,15 @@ describe('movies REST contract', () => {
     });
   });
 
-  it('returns not found when there is no next movie', async () => {
+  it('returns null movie when there is no next movie', async () => {
     const httpServer = app.getHttpServer() as Server;
 
     await request(httpServer)
       .get('/api/v1/sessions/session-1/movies/next')
       .set('Cookie', 'participantToken=participant-token')
-      .expect(404)
+      .expect(200)
       .expect(({ body }) => {
-        expect(body.message).toBe('Next movie not found');
+        expect(body).toEqual({ movie: null });
       });
   });
 });

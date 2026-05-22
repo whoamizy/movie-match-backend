@@ -1,5 +1,4 @@
 import { Movie, SessionPreference } from '@prisma/client';
-import { NotFoundException } from '@nestjs/common';
 import { ParticipantContext } from '../common/types/participant-context.type';
 import { PreferencesRepository } from '../preferences/preferences.repository';
 import { SessionsService } from '../sessions/sessions.service';
@@ -47,16 +46,18 @@ describe('MoviesService', () => {
     await expect(
       service.getNextMovie('session-1', participant),
     ).resolves.toEqual({
-      id: 'movie-1',
-      poiskinoId: '550',
-      title: 'Бойцовский клуб',
-      originalTitle: null,
-      description: null,
-      posterUrl: null,
-      rating: 8.4,
-      releaseYear: 1999,
-      durationMinutes: null,
-      genres: ['драма'],
+      movie: {
+        id: 'movie-1',
+        poiskinoId: '550',
+        title: 'Бойцовский клуб',
+        originalTitle: null,
+        description: null,
+        posterUrl: null,
+        rating: 8.4,
+        releaseYear: 1999,
+        durationMinutes: null,
+        genres: ['драма'],
+      },
     });
 
     expect(moviesRepository.countDeckMovies.mock.calls).toHaveLength(0);
@@ -86,8 +87,10 @@ describe('MoviesService', () => {
       service.getNextMovie('session-1', participant),
     ).resolves.toEqual(
       expect.objectContaining({
-        id: 'movie-1',
-        title: 'Бойцовский клуб',
+        movie: expect.objectContaining({
+          id: 'movie-1',
+          title: 'Бойцовский клуб',
+        }),
       }),
     );
 
@@ -103,14 +106,14 @@ describe('MoviesService', () => {
     expect(tmdbClient.discoverMovies.mock.calls).toHaveLength(0);
   });
 
-  it('throws not found when the current participant has no next movie', async () => {
+  it('returns null when the current participant has no next movie', async () => {
     const { service, moviesRepository } = createService();
     moviesRepository.countDeckMovies.mockResolvedValue(1);
     moviesRepository.findNextDeckMovieForParticipant.mockResolvedValue(null);
 
-    await expect(service.getNextMovie('session-1', participant)).rejects.toThrow(
-      new NotFoundException('Next movie not found'),
-    );
+    await expect(service.getNextMovie('session-1', participant)).resolves.toEqual({
+      movie: null,
+    });
 
     expect(
       moviesRepository.findNextDeckMovieForParticipant.mock.calls[0],

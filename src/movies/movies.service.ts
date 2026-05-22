@@ -17,6 +17,10 @@ export interface MovieGenresResponse {
   genres: MovieGenre[];
 }
 
+export interface NextMovieResponse {
+  movie: MovieCard | null;
+}
+
 const GENRES_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const EMPTY_GENRES_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_TMDB_DISCOVER_PAGE = 500;
@@ -42,7 +46,7 @@ export class MoviesService {
   async getNextMovie(
     sessionId: string,
     participant: ParticipantContext,
-  ): Promise<MovieCard> {
+  ): Promise<NextMovieResponse> {
     await this.sessionsService.ensureSelectionReady(sessionId, participant);
 
     const cursor = await this.moviesRepository.findCurrentCursor(
@@ -59,7 +63,7 @@ export class MoviesService {
           cursor.currentMovie.id,
         );
         if (!isSwiped) {
-          return this.toCard(cursor.currentMovie);
+          return { movie: this.toCard(cursor.currentMovie) };
         }
       }
     }
@@ -72,7 +76,7 @@ export class MoviesService {
         participant.id,
       );
     if (!nextMovie) {
-      throw new NotFoundException('Next movie not found');
+      return { movie: null };
     }
 
     await this.moviesRepository.assignCurrentMovie({
@@ -82,7 +86,7 @@ export class MoviesService {
       tmdbPage: cursor?.tmdbPage ?? 1,
     });
 
-    return this.toCard(nextMovie);
+    return { movie: this.toCard(nextMovie) };
   }
 
   async clearCurrentMovie(
