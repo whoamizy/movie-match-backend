@@ -20,12 +20,14 @@ enum SwipeDecision {
 }
 
 model Session {
-  id           String        @id @default(uuid())
-  inviteCode   String        @unique
-  status       SessionStatus @default(WAITING)
-  finalMovieId String?
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id                     String        @id @default(uuid())
+  inviteCode             String        @unique
+  status                 SessionStatus @default(WAITING)
+  finalMovieId           String?
+  movieFeedNextTmdbPage  Int           @default(1)
+  movieFeedTmdbExhausted Boolean       @default(false)
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
 
   participants Participant[]
   preferences  SessionPreference[]

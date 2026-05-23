@@ -9,6 +9,11 @@ export interface RankedDeckMovie {
   score: number;
 }
 
+export interface MovieFeedState {
+  nextTmdbPage: number;
+  tmdbExhausted: boolean;
+}
+
 @Injectable()
 export class MoviesRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -17,6 +22,24 @@ export class MoviesRepository {
     return this.prisma.sessionDeckMovie.count({
       where: { sessionId },
     });
+  }
+
+  async findNextDeckRank(sessionId: string): Promise<number> {
+    const result = await this.prisma.sessionDeckMovie.aggregate({
+      where: { sessionId },
+      _max: { rank: true },
+    });
+
+    return (result._max.rank ?? 0) + 1;
+  }
+
+  async findDeckMovieIds(sessionId: string): Promise<string[]> {
+    const entries = await this.prisma.sessionDeckMovie.findMany({
+      where: { sessionId },
+      select: { movieId: true },
+    });
+
+    return entries.map((entry) => entry.movieId);
   }
 
   async createDeckMovies(
@@ -38,8 +61,13 @@ export class MoviesRepository {
     });
   }
 
-  async findCandidatePool(limit: number): Promise<Movie[]> {
+  async findCandidatePool(sessionId: string, limit: number): Promise<Movie[]> {
     const movies = await this.prisma.movie.findMany({
+      where: {
+        deckEntries: {
+          none: { sessionId },
+        },
+      },
       take: limit,
       orderBy: [{ rating: 'desc' }, { createdAt: 'desc' }],
     });
@@ -134,6 +162,36 @@ export class MoviesRepository {
     });
 
     return Boolean(swipe);
+  }
+
+  async findMovieFeedState(sessionId: string): Promise<MovieFeedState | null> {
+    const session = await this.prisma.session.findUnique({
+      where: { id: sessionId },
+      select: {
+        movieFeedNextTmdbPage: true,
+        movieFeedTmdbExhausted: true,
+      },
+    });
+
+    return session
+      ? {
+          nextTmdbPage: session.movieFeedNextTmdbPage,
+          tmdbExhausted: session.movieFeedTmdbExhausted,
+        }
+      : null;
+  }
+
+  async updateMovieFeedState(
+    sessionId: string,
+    state: MovieFeedState,
+  ): Promise<void> {
+    await this.prisma.session.update({
+      where: { id: sessionId },
+      data: {
+        movieFeedNextTmdbPage: state.nextTmdbPage,
+        movieFeedTmdbExhausted: state.tmdbExhausted,
+      },
+    });
   }
 
   async assignCurrentMovie(data: {

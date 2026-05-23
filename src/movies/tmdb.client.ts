@@ -94,7 +94,7 @@ export class TmdbClient {
     url.searchParams.set('sort_by', 'popularity.desc');
 
     if (criteria.genreIds.length > 0) {
-      url.searchParams.set('with_genres', criteria.genreIds.join(','));
+      url.searchParams.set('with_genres', criteria.genreIds.join('|'));
     }
 
     if (criteria.minRating !== undefined) {

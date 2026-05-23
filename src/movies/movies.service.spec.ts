@@ -59,7 +59,9 @@ describe('MoviesService', () => {
       },
     });
 
-    expect(moviesRepository.countDeckMovies.mock.calls).toHaveLength(0);
+    expect(
+      moviesRepository.findNextDeckMovieForParticipant.mock.calls,
+    ).toHaveLength(0);
     expect(tmdbClient.discoverMovies.mock.calls).toHaveLength(0);
   });
 
@@ -107,7 +109,6 @@ describe('MoviesService', () => {
 
   it('returns null when the current participant has no next movie', async () => {
     const { service, moviesRepository } = createService();
-    moviesRepository.countDeckMovies.mockResolvedValue(1);
     moviesRepository.findNextDeckMovieForParticipant.mockResolvedValue(null);
 
     await expect(service.getNextMovie('session-1', participant)).resolves.toEqual({
@@ -115,7 +116,7 @@ describe('MoviesService', () => {
     });
 
     expect(
-      moviesRepository.findNextDeckMovieForParticipant.mock.calls[0],
+      moviesRepository.findNextDeckMovieForParticipant.mock.calls[1],
     ).toEqual(['session-1', 'participant-1']);
   });
 
@@ -294,9 +295,8 @@ describe('MoviesService', () => {
 
   it('prefills the local movie pool before creating a small deck', async () => {
     const { service, moviesRepository, tmdbClient } = createService();
-    moviesRepository.findCandidatePool
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([movie]);
+    moviesRepository.findCandidatePool.mockResolvedValue([]);
+    moviesRepository.upsertFromExternal.mockResolvedValue(movie);
     tmdbClient.discoverMovies.mockResolvedValue({
       page: 1,
       totalPages: 1,
@@ -342,6 +342,95 @@ describe('MoviesService', () => {
         movieId: 'movie-1',
         rank: 1,
       }),
+    ]);
+    expect(moviesRepository.updateMovieFeedState.mock.calls[0]?.[1]).toEqual({
+      nextTmdbPage: 2,
+      tmdbExhausted: true,
+    });
+  });
+
+  it('fetches from TMDB when a full local candidate pool is rejected by hard filters', async () => {
+    const currentYear = new Date().getFullYear();
+    const { service, moviesRepository, tmdbClient } = createService();
+    moviesRepository.findCandidatePool.mockResolvedValue(
+      Array.from({ length: 300 }, (_, index) =>
+        createMovie({
+          id: `movie-too-old-${index}`,
+          releaseYear: currentYear - 40,
+        }),
+      ),
+    );
+    const fetched = createMovie({
+      id: 'movie-fetched',
+      releaseYear: currentYear,
+      genreIds: [18],
+    });
+    moviesRepository.upsertFromExternal.mockResolvedValue(fetched);
+    tmdbClient.discoverMovies.mockResolvedValue({
+      page: 1,
+      totalPages: 1,
+      movies: [
+        {
+          id: 501,
+          title: 'Новый фильм',
+          release_date: `${currentYear}-01-01`,
+          genre_ids: [18],
+        },
+      ],
+    });
+
+    await service.ensureDeckForSession('session-1');
+
+    expect(tmdbClient.discoverMovies.mock.calls).toHaveLength(1);
+    expect(moviesRepository.createDeckMovies.mock.calls[0]?.[1]).toEqual([
+      expect.objectContaining({ movieId: 'movie-fetched', rank: 1 }),
+    ]);
+  });
+
+  it('replenishes an exhausted participant deck and returns a fetched movie', async () => {
+    const { service, moviesRepository, tmdbClient } = createService();
+    moviesRepository.findNextDeckMovieForParticipant
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(movie);
+    moviesRepository.findCandidatePool.mockResolvedValue([]);
+    moviesRepository.upsertFromExternal.mockResolvedValue(movie);
+    tmdbClient.discoverMovies.mockResolvedValue({
+      page: 1,
+      totalPages: 1,
+      movies: [{ id: 550, title: 'Бойцовский клуб', genre_ids: [18] }],
+    });
+
+    await expect(
+      service.getNextMovie('session-1', participant),
+    ).resolves.toEqual({
+      movie: expect.objectContaining({ id: 'movie-1' }),
+    });
+
+    expect(moviesRepository.createDeckMovies.mock.calls).toHaveLength(1);
+    expect(moviesRepository.assignCurrentMovie.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({ movieId: 'movie-1' }),
+    );
+  });
+
+  it('continues TMDB replenishment from the session feed page', async () => {
+    const { service, moviesRepository, tmdbClient } = createService();
+    moviesRepository.findCandidatePool.mockResolvedValue([]);
+    moviesRepository.findMovieFeedState.mockResolvedValue({
+      nextTmdbPage: 16,
+      tmdbExhausted: false,
+    });
+    tmdbClient.discoverMovies.mockResolvedValue({
+      page: 16,
+      totalPages: 16,
+      movies: [],
+    });
+
+    await service.ensureDeckForSession('session-1');
+
+    expect(tmdbClient.discoverMovies.mock.calls[0]?.[1]).toBe(16);
+    expect(moviesRepository.updateMovieFeedState.mock.calls[0]).toEqual([
+      'session-1',
+      { nextTmdbPage: 17, tmdbExhausted: true },
     ]);
   });
 
@@ -473,6 +562,8 @@ function createService(
 ) {
   const moviesRepository = {
     countDeckMovies: jest.fn().mockResolvedValue(0),
+    findNextDeckRank: jest.fn().mockResolvedValue(1),
+    findDeckMovieIds: jest.fn().mockResolvedValue([]),
     createDeckMovies: jest.fn(),
     findCandidatePool: jest.fn().mockResolvedValue([]),
     findNextDeckMovieForParticipant: jest.fn(),
@@ -480,6 +571,11 @@ function createService(
     hasParticipantSwipedMovie: jest.fn(),
     upsertFromExternal: jest.fn(),
     findById: jest.fn(),
+    findMovieFeedState: jest.fn().mockResolvedValue({
+      nextTmdbPage: 1,
+      tmdbExhausted: false,
+    }),
+    updateMovieFeedState: jest.fn(),
     assignCurrentMovie: jest.fn(),
     advanceCursor: jest.fn(),
     clearCurrentMovie: jest.fn(),
