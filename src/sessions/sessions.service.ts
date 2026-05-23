@@ -552,7 +552,7 @@ export class SessionsService implements OnModuleDestroy {
       return;
     }
 
-    await this.sessionsRepository.updateStatus(sessionId, SessionStatus.CLOSED);
+    await this.sessionsRepository.closeWithCleanup(sessionId);
     this.emitSessionUpdated(sessionId, SessionStatus.CLOSED);
   }
 

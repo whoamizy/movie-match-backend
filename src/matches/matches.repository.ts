@@ -20,18 +20,27 @@ export class MatchesRepository {
     sessionId: string,
     movieId: string,
   ): Promise<boolean> {
-    const result = await this.prisma.session.updateMany({
-      where: {
-        id: sessionId,
-        finalMovieId: null,
-        status: SessionStatus.READY,
-      },
-      data: {
-        finalMovieId: movieId,
-        status: SessionStatus.COMPLETED,
-      },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const result = await tx.session.updateMany({
+        where: {
+          id: sessionId,
+          finalMovieId: null,
+          status: SessionStatus.READY,
+        },
+        data: {
+          finalMovieId: movieId,
+          status: SessionStatus.COMPLETED,
+        },
+      });
 
-    return result.count === 1;
+      if (result.count !== 1) {
+        return false;
+      }
+
+      await tx.sessionDeckMovie.deleteMany({ where: { sessionId } });
+      await tx.participantMovieCursor.deleteMany({ where: { sessionId } });
+
+      return true;
+    });
   }
 }

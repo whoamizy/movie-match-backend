@@ -23,6 +23,7 @@ describe('SessionsService', () => {
       findByInviteCode: jest.fn(),
       findById: jest.fn(),
       updateStatus: jest.fn(),
+      closeWithCleanup: jest.fn(),
       withTransaction: jest.fn(),
     } as unknown as jest.Mocked<SessionsRepository>;
     participantsRepository = {
@@ -588,9 +589,8 @@ describe('SessionsService', () => {
 
     await jest.advanceTimersByTimeAsync(30_000);
 
-    expect(sessionsRepository.updateStatus.mock.calls[0]).toEqual([
+    expect(sessionsRepository.closeWithCleanup.mock.calls[0]).toEqual([
       'session-1',
-      SessionStatus.CLOSED,
     ]);
   });
 
@@ -700,6 +700,43 @@ describe('SessionsService', () => {
     expect(result.status).toBe(SessionStatus.COMPLETED);
     expect(result.participantsCount).toBe(1);
     expect(sessionsRepository.updateStatus.mock.calls).toHaveLength(0);
+  });
+
+  it('closes a completed session after its last participant leaves', async () => {
+    jest.useFakeTimers();
+    sessionsRepository.findById.mockResolvedValue({
+      id: 'session-1',
+      inviteCode: 'abc',
+      status: SessionStatus.COMPLETED,
+      finalMovieId: 'movie-1',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.findById.mockResolvedValue({
+      id: 'participant-1',
+      sessionId: 'session-1',
+      tokenHash: 'hash',
+      isCreator: true,
+      leftAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.countActiveBySession.mockResolvedValue(0);
+
+    const result = await service.leave('session-1', {
+      id: 'participant-1',
+      sessionId: 'session-1',
+      isCreator: true,
+      leftAt: null,
+    });
+
+    expect(result.status).toBe(SessionStatus.COMPLETED);
+
+    await jest.advanceTimersByTimeAsync(30_000);
+
+    expect(sessionsRepository.closeWithCleanup.mock.calls[0]).toEqual([
+      'session-1',
+    ]);
   });
 
   it('rejects a replacement participant after two participants have existed', async () => {
@@ -870,6 +907,7 @@ describe('SessionsService', () => {
       'session-1',
       SessionStatus.CLOSED,
     ]);
+    expect(sessionsRepository.closeWithCleanup.mock.calls).toHaveLength(0);
   });
 
   it('reactivates an old participant and marks the session ready', async () => {
