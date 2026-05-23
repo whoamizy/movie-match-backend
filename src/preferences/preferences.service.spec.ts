@@ -14,7 +14,7 @@ describe('PreferencesService', () => {
       genreIds: [18],
       excludedGenreIds: [27],
       minRating: 7,
-      releaseYearFrom: null,
+      releaseYearFrom: 2000,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -47,6 +47,7 @@ describe('PreferencesService', () => {
         genreIds: [18],
         excludedGenreIds: [27],
         minRating: 7,
+        releaseYearFrom: 2000,
       },
     );
 
@@ -54,7 +55,7 @@ describe('PreferencesService', () => {
       genreIds: [18],
       excludedGenreIds: [27],
       minRating: 7,
-      releaseYearFrom: undefined,
+      releaseYearFrom: 2000,
     });
     expect(eventEmitter.emit.mock.calls[0]).toEqual([
       PREFERENCES_UPDATED_EVENT,

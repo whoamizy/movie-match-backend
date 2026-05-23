@@ -4,7 +4,6 @@ import {
   IsArray,
   IsInt,
   IsNumber,
-  IsOptional,
   Max,
   Min,
   ValidationArguments,
@@ -47,9 +46,8 @@ export class UpdatePreferencesDto {
   @IsInt({ each: true })
   @Min(1, { each: true })
   @Type(() => Number)
-  genreIds: number[] = [];
+  genreIds!: number[];
 
-  @IsOptional()
   @IsArray()
   @ArrayMaxSize(3)
   @IsInt({ each: true })
@@ -58,16 +56,14 @@ export class UpdatePreferencesDto {
   @HasNoPreferredGenreOverlap({
     message: 'excludedGenreIds must not contain genreIds',
   })
-  excludedGenreIds: number[] = [];
+  excludedGenreIds!: number[];
 
-  @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(10)
-  minRating?: number;
+  minRating!: number;
 
-  @IsOptional()
   @IsInt()
   @Min(1888)
-  releaseYearFrom?: number;
+  releaseYearFrom!: number;
 }
