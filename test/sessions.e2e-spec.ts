@@ -382,6 +382,38 @@ describe('sessions REST contract', () => {
       .expect(401);
   });
 
+  it('returns a closed selection stage for a closed session', async () => {
+    const httpServer = app.getHttpServer() as Server;
+    const createResponse = await request(httpServer)
+      .post('/api/v1/sessions')
+      .send({})
+      .expect(201);
+    const setCookieHeader: unknown = createResponse.headers['set-cookie'];
+    const participantCookie = Array.isArray(setCookieHeader)
+      ? setCookieHeader[0]
+      : setCookieHeader;
+    if (typeof participantCookie !== 'string') {
+      throw new Error('Expected participant cookie to be set');
+    }
+
+    const sessionId = String(createResponse.body.sessionId);
+    sessions.set(sessionId, {
+      ...sessions.get(sessionId),
+      status: SessionStatus.CLOSED,
+    });
+
+    const response = await request(httpServer)
+      .get(`/api/v1/sessions/${sessionId}/selection-state`)
+      .set('Cookie', participantCookie)
+      .expect(200);
+
+    expect(response.body).toEqual({
+      stage: 'CLOSED',
+      preferences: null,
+      matchedMovie: null,
+    });
+  });
+
   it('does not expose the manual close endpoint', async () => {
     const httpServer = app.getHttpServer() as Server;
     const createResponse = await request(httpServer)

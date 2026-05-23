@@ -1,6 +1,7 @@
 import {
   ConflictException,
   Injectable,
+  InternalServerErrorException,
   OnModuleDestroy,
   NotFoundException,
 } from '@nestjs/common';
@@ -221,12 +222,15 @@ export class SessionsService implements OnModuleDestroy {
       };
     }
 
-    if (
-      session.status === SessionStatus.COMPLETED ||
-      session.status === SessionStatus.CLOSED
-    ) {
+    if (session.status === SessionStatus.COMPLETED) {
+      throw new InternalServerErrorException(
+        'Completed session has no final movie',
+      );
+    }
+
+    if (session.status === SessionStatus.CLOSED) {
       return {
-        stage: SelectionStage.FINISHED,
+        stage: SelectionStage.CLOSED,
         preferences: preferences
           ? this.buildSelectionPreferencesResponse(preferences)
           : null,
@@ -236,8 +240,7 @@ export class SessionsService implements OnModuleDestroy {
 
     if (
       participantsCount < 2 ||
-      (session.status !== SessionStatus.READY &&
-        session.status !== SessionStatus.IN_PROGRESS)
+      session.status !== SessionStatus.READY
     ) {
       return {
         stage: SelectionStage.WAITING,
@@ -324,10 +327,7 @@ export class SessionsService implements OnModuleDestroy {
       throw new NotFoundException('Session not found');
     }
 
-    if (
-      session.status !== SessionStatus.READY &&
-      session.status !== SessionStatus.IN_PROGRESS
-    ) {
+    if (session.status !== SessionStatus.READY) {
       return false;
     }
 

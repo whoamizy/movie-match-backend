@@ -24,9 +24,7 @@ export class MatchesRepository {
       where: {
         id: sessionId,
         finalMovieId: null,
-        status: {
-          in: [SessionStatus.READY, SessionStatus.IN_PROGRESS],
-        },
+        status: SessionStatus.READY,
       },
       data: {
         finalMovieId: movieId,

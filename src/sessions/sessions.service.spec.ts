@@ -462,7 +462,7 @@ describe('SessionsService', () => {
     ).rejects.toThrow('Movie selection is not active');
   });
 
-  it('returns finished selection state for completed sessions without a final movie', async () => {
+  it('rejects completed sessions without a final movie', async () => {
     const now = new Date('2026-01-01T00:00:00.000Z');
     sessionsRepository.findById.mockResolvedValue({
       id: 'session-1',
@@ -485,15 +485,14 @@ describe('SessionsService', () => {
       updatedAt: now,
     });
 
-    const result = await service.getSelectionState('session-1', {
-      id: 'participant-1',
-      sessionId: 'session-1',
-      isCreator: true,
-      leftAt: null,
-    });
-
-    expect(result.stage).toBe(SelectionStage.FINISHED);
-    expect(result.matchedMovie).toBeNull();
+    await expect(
+      service.getSelectionState('session-1', {
+        id: 'participant-1',
+        sessionId: 'session-1',
+        isCreator: true,
+        leftAt: null,
+      }),
+    ).rejects.toThrow('Completed session has no final movie');
   });
 
   it('reports selection ready only after both active participants have preferences', async () => {
@@ -519,7 +518,7 @@ describe('SessionsService', () => {
     await expect(service.isSelectionReady('session-1')).resolves.toBe(true);
   });
 
-  it('returns finished selection state for closed sessions', async () => {
+  it('returns closed selection state for closed sessions', async () => {
     sessionsRepository.findById.mockResolvedValue({
       id: 'session-1',
       inviteCode: 'abc',
@@ -541,7 +540,7 @@ describe('SessionsService', () => {
     });
 
     expect(result).toEqual({
-      stage: SelectionStage.FINISHED,
+      stage: SelectionStage.CLOSED,
       preferences: null,
       matchedMovie: null,
     });

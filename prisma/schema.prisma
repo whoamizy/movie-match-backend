@@ -10,7 +10,6 @@ datasource db {
 enum SessionStatus {
   WAITING
   READY
-  IN_PROGRESS
   COMPLETED
   CLOSED
 }
