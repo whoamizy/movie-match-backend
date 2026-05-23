@@ -22,7 +22,6 @@ export interface NextMovieResponse {
 }
 
 const GENRES_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
-const EMPTY_GENRES_CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_TMDB_DISCOVER_PAGE = 500;
 const TMDB_POSTER_BASE_URL = 'https://image.tmdb.org/t/p/w500';
 const ROOM_DECK_TARGET_SIZE = 300;
@@ -35,6 +34,7 @@ export class MoviesService {
     expiresAt: number;
     response: MovieGenresResponse;
   };
+  private genresRequest?: Promise<MovieGenresResponse>;
 
   constructor(
     private readonly moviesRepository: MoviesRepository,
@@ -110,22 +110,34 @@ export class MoviesService {
   }
 
   async getGenres(): Promise<MovieGenresResponse> {
-    const now = Date.now();
-    if (this.genresCache && this.genresCache.expiresAt > now) {
+    if (this.genresCache && this.genresCache.expiresAt > Date.now()) {
       return this.genresCache.response;
     }
 
+    if (this.genresRequest) {
+      return this.genresRequest;
+    }
+
+    this.genresRequest = this.fetchGenres();
+    try {
+      return await this.genresRequest;
+    } finally {
+      this.genresRequest = undefined;
+    }
+  }
+
+  private async fetchGenres(): Promise<MovieGenresResponse> {
     const genres = await this.tmdbClient.getGenres();
     const response = {
       genres: this.normalizeGenres(genres),
     };
 
+    if (response.genres.length === 0) {
+      return this.genresCache?.response ?? response;
+    }
+
     this.genresCache = {
-      expiresAt:
-        now +
-        (response.genres.length > 0
-          ? GENRES_CACHE_TTL_MS
-          : EMPTY_GENRES_CACHE_TTL_MS),
+      expiresAt: Date.now() + GENRES_CACHE_TTL_MS,
       response,
     };
 

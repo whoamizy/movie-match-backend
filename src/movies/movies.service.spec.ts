@@ -552,6 +552,65 @@ describe('MoviesService', () => {
 
     expect(tmdbClient.getGenres.mock.calls).toHaveLength(1);
   });
+
+  it('retries genre loading after an empty upstream response', async () => {
+    const { service, tmdbClient } = createService();
+    tmdbClient.getGenres
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: 18, name: 'драма' }]);
+
+    await expect(service.getGenres()).resolves.toEqual({ genres: [] });
+    await expect(service.getGenres()).resolves.toEqual({
+      genres: [{ id: 18, name: 'драма' }],
+    });
+
+    expect(tmdbClient.getGenres.mock.calls).toHaveLength(2);
+  });
+
+  it('serves stale genres when a refresh returns no genres', async () => {
+    jest.useFakeTimers();
+
+    try {
+      const { service, tmdbClient } = createService();
+      tmdbClient.getGenres
+        .mockResolvedValueOnce([{ id: 18, name: 'драма' }])
+        .mockResolvedValueOnce([]);
+
+      await expect(service.getGenres()).resolves.toEqual({
+        genres: [{ id: 18, name: 'драма' }],
+      });
+
+      jest.advanceTimersByTime(24 * 60 * 60 * 1000 + 1);
+
+      await expect(service.getGenres()).resolves.toEqual({
+        genres: [{ id: 18, name: 'драма' }],
+      });
+
+      expect(tmdbClient.getGenres.mock.calls).toHaveLength(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('shares an in-flight genre load between concurrent requests', async () => {
+    const { service, tmdbClient } = createService();
+    let resolveGenres!: (genres: Array<{ id: number; name: string }>) => void;
+    tmdbClient.getGenres.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveGenres = resolve;
+      }),
+    );
+
+    const first = service.getGenres();
+    const second = service.getGenres();
+    resolveGenres([{ id: 18, name: 'драма' }]);
+
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      { genres: [{ id: 18, name: 'драма' }] },
+      { genres: [{ id: 18, name: 'драма' }] },
+    ]);
+    expect(tmdbClient.getGenres.mock.calls).toHaveLength(1);
+  });
 });
 
 function createService(
