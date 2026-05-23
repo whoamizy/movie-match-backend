@@ -78,7 +78,6 @@ describe('SessionsService', () => {
         id: 'participant-1',
         sessionId: 'session-1',
         tokenHash: 'hash',
-        nickname: null,
         isCreator: true,
         leftAt: null,
         createdAt: new Date(),
@@ -86,7 +85,7 @@ describe('SessionsService', () => {
       },
     });
 
-    const result = await service.create({});
+    const result = await service.create();
 
     expect(result.session.sessionId).toBe('session-1');
     expect(result.session.participantsCount).toBe(1);
@@ -95,7 +94,6 @@ describe('SessionsService', () => {
     expect(result.session).not.toHaveProperty('participantToken');
     expect(participantsService.createAnonymous.mock.calls[0]).toEqual([
       'session-1',
-      undefined,
       true,
     ]);
   });
@@ -116,7 +114,6 @@ describe('SessionsService', () => {
         id: 'participant-2',
         sessionId: 'session-1',
         tokenHash: 'hash',
-        nickname: 'Alex',
         isCreator: false,
         leftAt: null,
         createdAt: new Date(),
@@ -132,7 +129,7 @@ describe('SessionsService', () => {
       updatedAt: new Date(),
     });
 
-    const result = await service.join('abc', { nickname: 'Alex' });
+    const result = await service.join('abc');
 
     expect(result.session.status).toBe(SessionStatus.READY);
     expect(result.session.participantsCount).toBe(2);
@@ -157,7 +154,6 @@ describe('SessionsService', () => {
     const result = await service.getCurrent({
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
     });
@@ -170,7 +166,6 @@ describe('SessionsService', () => {
       status: SessionStatus.READY,
       participant: {
         id: 'participant-1',
-        nickname: 'Sam',
         isCreator: true,
       },
     });
@@ -183,7 +178,6 @@ describe('SessionsService', () => {
       service.getCurrent({
         id: 'participant-1',
         sessionId: 'missing-session',
-        nickname: null,
         isCreator: false,
         leftAt: null,
       }),
@@ -207,7 +201,6 @@ describe('SessionsService', () => {
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -236,7 +229,6 @@ describe('SessionsService', () => {
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -265,7 +257,6 @@ describe('SessionsService', () => {
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -308,7 +299,6 @@ describe('SessionsService', () => {
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -360,7 +350,6 @@ describe('SessionsService', () => {
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -435,7 +424,6 @@ describe('SessionsService', () => {
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -497,7 +485,6 @@ describe('SessionsService', () => {
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -547,7 +534,6 @@ describe('SessionsService', () => {
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -573,7 +559,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
       createdAt: new Date(),
@@ -583,7 +568,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: new Date(),
       createdAt: new Date(),
@@ -594,7 +578,6 @@ describe('SessionsService', () => {
     const result = await service.leave('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
     });
@@ -623,7 +606,6 @@ describe('SessionsService', () => {
       id: 'participant-2',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Alex',
       isCreator: false,
       leftAt: null,
       createdAt: new Date(),
@@ -634,7 +616,6 @@ describe('SessionsService', () => {
     const result = await service.leave('session-1', {
       id: 'participant-2',
       sessionId: 'session-1',
-      nickname: 'Alex',
       isCreator: false,
       leftAt: null,
     });
@@ -663,7 +644,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
       createdAt: new Date(),
@@ -674,7 +654,6 @@ describe('SessionsService', () => {
     const result = await service.leave('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
     });
@@ -703,7 +682,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
       createdAt: new Date(),
@@ -714,7 +692,6 @@ describe('SessionsService', () => {
     const result = await service.leave('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
     });
@@ -735,7 +712,7 @@ describe('SessionsService', () => {
     });
     participantsRepository.countBySession.mockResolvedValue(2);
 
-    await expect(service.join('abc', { nickname: 'New' })).rejects.toThrow(
+    await expect(service.join('abc')).rejects.toThrow(
       'Session already has two participants',
     );
     expect(participantsService.createAnonymous.mock.calls).toHaveLength(0);
@@ -771,7 +748,6 @@ describe('SessionsService', () => {
     participantsService.validateToken.mockResolvedValue({
       id: 'participant-2',
       sessionId: 'session-1',
-      nickname: 'Alex',
       isCreator: false,
       leftAt,
     });
@@ -779,7 +755,6 @@ describe('SessionsService', () => {
       id: 'participant-2',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Alex',
       isCreator: false,
       leftAt,
       createdAt: new Date(),
@@ -792,14 +767,13 @@ describe('SessionsService', () => {
       id: 'participant-2',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Alex',
       isCreator: false,
       leftAt: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
 
-    const result = await service.join('abc', { nickname: 'Ignored' }, 'token');
+    const result = await service.join('abc', 'token');
 
     expect(result.participantToken).toBeUndefined();
     expect(result.session.status).toBe(SessionStatus.READY);
@@ -823,13 +797,12 @@ describe('SessionsService', () => {
     participantsService.validateToken.mockResolvedValue({
       id: 'participant-other',
       sessionId: 'session-other',
-      nickname: null,
       isCreator: false,
       leftAt: null,
     });
     participantsRepository.countBySession.mockResolvedValue(2);
 
-    await expect(service.join('abc', {}, 'other-token')).rejects.toThrow(
+    await expect(service.join('abc', 'other-token')).rejects.toThrow(
       'Session already has two participants',
     );
     expect(participantsService.createAnonymous.mock.calls).toHaveLength(0);
@@ -849,7 +822,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: new Date(),
       createdAt: new Date(),
@@ -859,7 +831,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: new Date(),
       createdAt: new Date(),
@@ -869,7 +840,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
       createdAt: new Date(),
@@ -882,7 +852,6 @@ describe('SessionsService', () => {
     await service.leave('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
     });
@@ -890,7 +859,6 @@ describe('SessionsService', () => {
     await service.rejoin({
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: new Date(),
     });
@@ -916,7 +884,6 @@ describe('SessionsService', () => {
       id: 'participant-2',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Alex',
       isCreator: false,
       leftAt: new Date(),
       createdAt: new Date(),
@@ -927,7 +894,6 @@ describe('SessionsService', () => {
       id: 'participant-2',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Alex',
       isCreator: false,
       leftAt: null,
       createdAt: new Date(),
@@ -937,7 +903,6 @@ describe('SessionsService', () => {
     const result = await service.rejoin({
       id: 'participant-2',
       sessionId: 'session-1',
-      nickname: 'Alex',
       isCreator: false,
       leftAt: new Date(),
     });

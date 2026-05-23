@@ -43,7 +43,6 @@ model Participant {
   id        String    @id @default(uuid())
   sessionId String
   tokenHash String    @unique
-  nickname  String?
   isCreator Boolean   @default(false)
   leftAt    DateTime?
   createdAt DateTime  @default(now())

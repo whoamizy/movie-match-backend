@@ -37,7 +37,6 @@ describe('movies REST contract', () => {
           request.participant = {
             id: 'participant-1',
             sessionId: 'session-1',
-            nickname: null,
             isCreator: true,
             leftAt: null,
           };

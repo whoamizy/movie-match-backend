@@ -9,14 +9,12 @@ export class ParticipantsRepository {
   async create(
     sessionId: string,
     tokenHash: string,
-    nickname?: string,
     isCreator = false,
   ): Promise<Participant> {
     return this.prisma.participant.create({
       data: {
         sessionId,
         tokenHash,
-        nickname,
         isCreator,
       },
     });

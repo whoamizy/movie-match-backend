@@ -1,6 +1,5 @@
 export interface SessionParticipantResponse {
   id: string;
-  nickname: string | null;
   isCreator: boolean;
 }
 

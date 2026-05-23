@@ -10,7 +10,6 @@ describe('MoviesService', () => {
   const participant: ParticipantContext = {
     id: 'participant-1',
     sessionId: 'session-1',
-    nickname: null,
     isCreator: false,
     leftAt: null,
   };

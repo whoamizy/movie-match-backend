@@ -25,7 +25,6 @@ describe('SessionsGateway', () => {
   const participant: ParticipantContext = {
     id: 'participant-1',
     sessionId: 'session-1',
-    nickname: 'Sam',
     isCreator: true,
     leftAt: null,
   };

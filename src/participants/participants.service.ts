@@ -15,7 +15,6 @@ export class ParticipantsService {
 
   async createAnonymous(
     sessionId: string,
-    nickname?: string,
     isCreator = false,
   ): Promise<CreatedParticipant> {
     const token = this.generateToken();
@@ -23,7 +22,6 @@ export class ParticipantsService {
     const participant = await this.participantsRepository.create(
       sessionId,
       tokenHash,
-      nickname,
       isCreator,
     );
 
@@ -42,7 +40,6 @@ export class ParticipantsService {
     return {
       id: participant.id,
       sessionId: participant.sessionId,
-      nickname: participant.nickname,
       isCreator: participant.isCreator,
       leftAt: participant.leftAt,
     };

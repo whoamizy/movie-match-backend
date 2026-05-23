@@ -74,7 +74,6 @@ describe('sessions REST contract', () => {
               id: `participant-${participants.length + 1}`,
               sessionId: data.sessionId,
               tokenHash: data.tokenHash,
-              nickname: data.nickname ?? null,
               isCreator: data.isCreator ?? false,
               leftAt: data.leftAt ?? null,
               createdAt: new Date(),
@@ -189,11 +188,12 @@ describe('sessions REST contract', () => {
     const httpServer = app.getHttpServer() as Server;
     const createResponse = await request(httpServer)
       .post('/api/v1/sessions')
-      .send({ nickname: 'Sam' })
+      .send({})
       .expect(201);
 
     expect(createResponse.body.sessionId).toBe('session-1');
     expect(createResponse.body.participantToken).toBeUndefined();
+    expect(createResponse.body.participant).not.toHaveProperty('nickname');
     expect(createResponse.headers['set-cookie']).toEqual(
       expect.arrayContaining([expect.stringContaining('participantToken=')]),
     );
@@ -203,12 +203,13 @@ describe('sessions REST contract', () => {
 
     const joinResponse = await request(httpServer)
       .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
-      .send({ nickname: 'Alex' })
+      .send({})
       .expect(201);
 
     expect(joinResponse.body.sessionId).toBe('session-1');
     expect(joinResponse.body.status).toBe(SessionStatus.READY);
     expect(joinResponse.body.participantToken).toBeUndefined();
+    expect(joinResponse.body.participant).not.toHaveProperty('nickname');
     expect(joinResponse.headers['set-cookie']).toEqual(
       expect.arrayContaining([expect.stringContaining('participantToken=')]),
     );
@@ -218,7 +219,7 @@ describe('sessions REST contract', () => {
     const httpServer = app.getHttpServer() as Server;
     const createResponse = await request(httpServer)
       .post('/api/v1/sessions')
-      .send({ nickname: 'Chris' })
+      .send({})
       .expect(201);
     const setCookieHeader: unknown = createResponse.headers['set-cookie'];
     const participantCookie = Array.isArray(setCookieHeader)
@@ -241,7 +242,6 @@ describe('sessions REST contract', () => {
       status: SessionStatus.WAITING,
       participant: {
         id: 'participant-3',
-        nickname: 'Chris',
         isCreator: true,
       },
     });
@@ -271,7 +271,7 @@ describe('sessions REST contract', () => {
     const httpServer = app.getHttpServer() as Server;
     const createResponse = await request(httpServer)
       .post('/api/v1/sessions')
-      .send({ nickname: 'Casey' })
+      .send({})
       .expect(201);
     const setCookieHeader: unknown = createResponse.headers['set-cookie'];
     const participantCookie = Array.isArray(setCookieHeader)
@@ -283,7 +283,7 @@ describe('sessions REST contract', () => {
 
     const joinResponse = await request(httpServer)
       .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
-      .send({ nickname: 'Drew' })
+      .send({})
       .expect(201);
 
     const filtersResponse = await request(httpServer)
@@ -406,7 +406,7 @@ describe('sessions REST contract', () => {
     const httpServer = app.getHttpServer() as Server;
     const createResponse = await request(httpServer)
       .post('/api/v1/sessions')
-      .send({ nickname: 'Taylor' })
+      .send({})
       .expect(201);
 
     await request(httpServer)
@@ -418,17 +418,39 @@ describe('sessions REST contract', () => {
     const httpServer = app.getHttpServer() as Server;
     const createResponse = await request(httpServer)
       .post('/api/v1/sessions')
-      .send({ nickname: 'Morgan' })
+      .send({})
       .expect(201);
 
     await request(httpServer)
       .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
-      .send({ nickname: 'Riley' })
+      .send({})
       .expect(201);
 
     await request(httpServer)
       .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
-      .send({ nickname: 'New' })
+      .send({})
       .expect(409);
+  });
+
+  it('rejects nickname when creating a room', async () => {
+    const httpServer = app.getHttpServer() as Server;
+
+    await request(httpServer)
+      .post('/api/v1/sessions')
+      .send({ nickname: 'Legacy' })
+      .expect(400);
+  });
+
+  it('rejects nickname when joining a room', async () => {
+    const httpServer = app.getHttpServer() as Server;
+    const createResponse = await request(httpServer)
+      .post('/api/v1/sessions')
+      .send({})
+      .expect(201);
+
+    await request(httpServer)
+      .post(`/api/v1/sessions/${createResponse.body.inviteCode}/join`)
+      .send({ nickname: 'Legacy' })
+      .expect(400);
   });
 });

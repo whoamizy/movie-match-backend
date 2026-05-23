@@ -70,7 +70,6 @@ describe('SwipesService', () => {
       {
         id: 'participant-1',
         sessionId: 'session-1',
-        nickname: null,
         isCreator: false,
         leftAt: null,
       },
@@ -145,7 +144,6 @@ describe('SwipesService', () => {
       {
         id: 'participant-1',
         sessionId: 'session-1',
-        nickname: null,
         isCreator: false,
         leftAt: null,
       },

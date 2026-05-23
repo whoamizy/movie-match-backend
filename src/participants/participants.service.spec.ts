@@ -21,20 +21,18 @@ describe('ParticipantsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: false,
       leftAt: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
 
-    const result = await service.createAnonymous('session-1', 'Sam');
+    const result = await service.createAnonymous('session-1');
 
     expect(result.token).toHaveLength(43);
     expect(repository.create.mock.calls[0]).toEqual([
       'session-1',
       expect.any(String),
-      'Sam',
       false,
     ]);
     expect(result.participant.id).toBe('participant-1');

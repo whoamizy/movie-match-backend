@@ -13,8 +13,6 @@ import { ParticipantContext } from '../common/types/participant-context.type';
 import { hasRussianTitle } from '../movies/movie-title.util';
 import { ParticipantsRepository } from '../participants/participants.repository';
 import { ParticipantsService } from '../participants/participants.service';
-import { CreateSessionDto } from './dto/create-session.dto';
-import { JoinSessionDto } from './dto/join-session.dto';
 import {
   SelectionPreferencesResponse,
   SelectionStage,
@@ -59,14 +57,13 @@ export class SessionsService implements OnModuleDestroy {
     this.closeTimers.clear();
   }
 
-  async create(dto: CreateSessionDto): Promise<AuthenticatedSessionResponse> {
+  async create(): Promise<AuthenticatedSessionResponse> {
     const session = await this.sessionsRepository.create(
       await this.generateInviteCode(),
     );
     const { participant, token } =
       await this.participantsService.createAnonymous(
         session.id,
-        dto.nickname,
         true,
       );
 
@@ -75,7 +72,6 @@ export class SessionsService implements OnModuleDestroy {
         session,
         {
           id: participant.id,
-          nickname: participant.nickname,
           isCreator: participant.isCreator,
         },
         1,
@@ -86,7 +82,6 @@ export class SessionsService implements OnModuleDestroy {
 
   async join(
     inviteCode: string,
-    dto: JoinSessionDto,
     participantToken?: string,
   ): Promise<AuthenticatedSessionResponse> {
     const session = await this.sessionsRepository.findByInviteCode(inviteCode);
@@ -128,7 +123,7 @@ export class SessionsService implements OnModuleDestroy {
     }
 
     const { participant, token } =
-      await this.participantsService.createAnonymous(session.id, dto.nickname);
+      await this.participantsService.createAnonymous(session.id);
     const status =
       participantsCount + 1 >= 2 ? SessionStatus.READY : session.status;
 
@@ -145,7 +140,6 @@ export class SessionsService implements OnModuleDestroy {
         },
         {
           id: participant.id,
-          nickname: participant.nickname,
           isCreator: participant.isCreator,
         },
         participantsCount + 1,
@@ -470,7 +464,6 @@ export class SessionsService implements OnModuleDestroy {
     return {
       id: activeParticipant.id,
       sessionId: activeParticipant.sessionId,
-      nickname: activeParticipant.nickname,
       isCreator: activeParticipant.isCreator,
       leftAt: activeParticipant.leftAt,
     };
@@ -588,7 +581,7 @@ export class SessionsService implements OnModuleDestroy {
 
   private buildSessionResponse(
     session: { id: string; inviteCode: string; status: SessionStatus },
-    participant: { id: string; nickname: string | null; isCreator: boolean },
+    participant: { id: string; isCreator: boolean },
     participantsCount: number,
   ): SessionResponse {
     return {
@@ -599,7 +592,6 @@ export class SessionsService implements OnModuleDestroy {
       status: session.status,
       participant: {
         id: participant.id,
-        nickname: participant.nickname,
         isCreator: participant.isCreator,
       },
     };
