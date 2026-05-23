@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-This repository contains the NestJS backend for Movie Match, an MVP app where two anonymous participants join a shared room, set movie preferences, swipe movies, and receive matches when both participants like the same movie.
+This repository contains the NestJS backend for Movie Match, an MVP app where two anonymous participants join a shared room, set movie preferences, swipe movies, and receive one final movie when both participants first like the same movie.
 
 Core stack:
 
@@ -178,12 +178,12 @@ Follow feature-module organization. Do not create global `controllers/`, `servic
 
 Current feature modules:
 
-- `sessions`: room creation, invite code/link, joining, final movie selection
+- `sessions`: room creation, invite code/link, joining, and final movie state
 - `participants`: anonymous participants and token validation
 - `preferences`: MVP movie filters
 - `movies`: TMDB API client, movie normalization, genre caching, PostgreSQL movie cache
 - `swipes`: like/dislike actions
-- `matches`: match detection and listing
+- `matches`: first mutual-like detection and automatic final movie selection
 - `realtime`: Socket.io gateway and event listeners
 - `prisma`: Prisma service/module
 - `common`: shared guards, filters, decorators, logging, and types
@@ -199,7 +199,6 @@ Use `@nestjs/event-emitter` for cross-module reactions such as:
 - `session.updated`
 - `swipe.created`
 - `match.created`
-- `final.selected`
 
 The realtime gateway should react to domain events instead of being called directly by business services.
 
@@ -296,11 +295,9 @@ Create swipe:
 POST /api/v1/sessions/:sessionId/swipes
 ```
 
-List matches:
-
-```text
-GET /api/v1/sessions/:sessionId/matches
-```
+The first movie liked by both participants automatically completes the room.
+Read the final movie from `selection-state`, where it is returned as
+`stage: "MATCHED"` with `matchedMovie`.
 
 Leave a room:
 

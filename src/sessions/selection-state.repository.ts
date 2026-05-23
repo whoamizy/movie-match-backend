@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Match, Movie, SessionPreference } from '@prisma/client';
+import { Movie, SessionPreference } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -31,13 +31,9 @@ export class SelectionStateRepository {
     });
   }
 
-  async findFirstMatchBySession(
-    sessionId: string,
-  ): Promise<(Match & { movie: Movie }) | null> {
-    return this.prisma.match.findFirst({
-      where: { sessionId },
-      include: { movie: true },
-      orderBy: { createdAt: 'asc' },
+  async findFinalMovie(movieId: string): Promise<Movie | null> {
+    return this.prisma.movie.findUnique({
+      where: { id: movieId },
     });
   }
 }

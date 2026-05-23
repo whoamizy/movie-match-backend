@@ -59,7 +59,7 @@ export class PreferencesService {
   ): PreferencesPersistenceInput {
     return {
       genreIds: dto.genreIds,
-      excludedGenreIds: dto.excludedGenreIds ?? [],
+      excludedGenreIds: dto.excludedGenreIds,
       minRating: dto.minRating,
       releaseYearFrom: dto.releaseYearFrom,
     };

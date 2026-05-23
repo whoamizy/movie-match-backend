@@ -32,10 +32,10 @@ export class SessionsController {
 
   @Post()
   async create(
-    @Body() dto: CreateSessionDto,
+    @Body() _dto: CreateSessionDto,
     @Res({ passthrough: true }) response: Response,
   ): Promise<SessionResponse> {
-    const result = await this.sessionsService.create(dto);
+    const result = await this.sessionsService.create();
     if (result.participantToken) {
       this.setParticipantTokenCookie(response, result.participantToken);
     }
@@ -46,13 +46,12 @@ export class SessionsController {
   @Post(':inviteCode/join')
   async join(
     @Param('inviteCode') inviteCode: string,
-    @Body() dto: JoinSessionDto,
+    @Body() _dto: JoinSessionDto,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ): Promise<SessionResponse> {
     const result = await this.sessionsService.join(
       inviteCode,
-      dto,
       extractParticipantTokenFromCookieHeader(request.headers),
     );
 

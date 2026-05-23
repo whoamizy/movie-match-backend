@@ -5,8 +5,8 @@ import { PrismaService } from '../prisma/prisma.service';
 export interface PreferencesPersistenceInput {
   genreIds: number[];
   excludedGenreIds: number[];
-  minRating?: number;
-  releaseYearFrom?: number;
+  minRating: number;
+  releaseYearFrom: number;
 }
 
 @Injectable()

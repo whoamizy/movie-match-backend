@@ -10,11 +10,6 @@ export class SwipeCreatePayload {
   decision: SwipeDecisionDto;
 }
 
-export class FinalSelectPayload {
-  @IsUUID()
-  movieId: string;
-}
-
 export interface SessionStatePayload {
   status: SessionStatus;
   participantsCount: number;

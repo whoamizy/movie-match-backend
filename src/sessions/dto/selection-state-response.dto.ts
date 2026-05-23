@@ -6,7 +6,7 @@ export enum SelectionStage {
   WAITING_PARTNER_FILTERS = 'WAITING_PARTNER_FILTERS',
   CHOOSING = 'CHOOSING',
   MATCHED = 'MATCHED',
-  FINISHED = 'FINISHED',
+  CLOSED = 'CLOSED',
 }
 
 export interface SelectionPreferencesResponse {

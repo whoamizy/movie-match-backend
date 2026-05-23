@@ -25,18 +25,21 @@ export class SessionsRepository {
     });
   }
 
-  async selectFinalMovie(id: string, movieId: string): Promise<Session> {
-    return this.prisma.session.update({
-      where: { id },
-      data: {
-        status: SessionStatus.COMPLETED,
-        finalMovieId: movieId,
-      },
-    });
-  }
+  async closeWithCleanup(id: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const session = await tx.session.update({
+        where: { id },
+        data: { status: SessionStatus.CLOSED },
+      });
 
-  async countMatches(id: string): Promise<number> {
-    return this.prisma.match.count({ where: { sessionId: id } });
+      await tx.sessionDeckMovie.deleteMany({ where: { sessionId: id } });
+      await tx.participantMovieCursor.deleteMany({ where: { sessionId: id } });
+
+      if (session.finalMovieId === null) {
+        await tx.swipe.deleteMany({ where: { sessionId: id } });
+        await tx.sessionPreference.deleteMany({ where: { sessionId: id } });
+      }
+    });
   }
 
   async withTransaction<T>(

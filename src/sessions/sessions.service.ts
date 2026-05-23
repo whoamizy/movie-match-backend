@@ -1,6 +1,7 @@
 import {
   ConflictException,
   Injectable,
+  InternalServerErrorException,
   OnModuleDestroy,
   NotFoundException,
 } from '@nestjs/common';
@@ -13,8 +14,6 @@ import { ParticipantContext } from '../common/types/participant-context.type';
 import { hasRussianTitle } from '../movies/movie-title.util';
 import { ParticipantsRepository } from '../participants/participants.repository';
 import { ParticipantsService } from '../participants/participants.service';
-import { CreateSessionDto } from './dto/create-session.dto';
-import { JoinSessionDto } from './dto/join-session.dto';
 import {
   SelectionPreferencesResponse,
   SelectionStage,
@@ -24,10 +23,6 @@ import {
   AuthenticatedSessionResponse,
   SessionResponse,
 } from './dto/session-response.dto';
-import {
-  FINAL_SELECTED_EVENT,
-  FinalSelectedEvent,
-} from './events/final-selected.event';
 import {
   SESSION_UPDATED_EVENT,
   SessionUpdatedEvent,
@@ -59,14 +54,13 @@ export class SessionsService implements OnModuleDestroy {
     this.closeTimers.clear();
   }
 
-  async create(dto: CreateSessionDto): Promise<AuthenticatedSessionResponse> {
+  async create(): Promise<AuthenticatedSessionResponse> {
     const session = await this.sessionsRepository.create(
       await this.generateInviteCode(),
     );
     const { participant, token } =
       await this.participantsService.createAnonymous(
         session.id,
-        dto.nickname,
         true,
       );
 
@@ -75,7 +69,6 @@ export class SessionsService implements OnModuleDestroy {
         session,
         {
           id: participant.id,
-          nickname: participant.nickname,
           isCreator: participant.isCreator,
         },
         1,
@@ -86,7 +79,6 @@ export class SessionsService implements OnModuleDestroy {
 
   async join(
     inviteCode: string,
-    dto: JoinSessionDto,
     participantToken?: string,
   ): Promise<AuthenticatedSessionResponse> {
     const session = await this.sessionsRepository.findByInviteCode(inviteCode);
@@ -128,7 +120,7 @@ export class SessionsService implements OnModuleDestroy {
     }
 
     const { participant, token } =
-      await this.participantsService.createAnonymous(session.id, dto.nickname);
+      await this.participantsService.createAnonymous(session.id);
     const status =
       participantsCount + 1 >= 2 ? SessionStatus.READY : session.status;
 
@@ -145,7 +137,6 @@ export class SessionsService implements OnModuleDestroy {
         },
         {
           id: participant.id,
-          nickname: participant.nickname,
           isCreator: participant.isCreator,
         },
         participantsCount + 1,
@@ -214,12 +205,32 @@ export class SessionsService implements OnModuleDestroy {
       ),
     ]);
 
-    if (
-      session.status === SessionStatus.COMPLETED ||
-      session.status === SessionStatus.CLOSED
-    ) {
+    if (session.finalMovieId) {
+      const matchedMovie = await this.selectionStateRepository.findFinalMovie(
+        session.finalMovieId,
+      );
+
       return {
-        stage: SelectionStage.FINISHED,
+        stage: SelectionStage.MATCHED,
+        preferences: preferences
+          ? this.buildSelectionPreferencesResponse(preferences)
+          : null,
+        matchedMovie:
+          matchedMovie && hasRussianTitle(matchedMovie.title)
+            ? this.buildMovieCard(matchedMovie)
+            : null,
+      };
+    }
+
+    if (session.status === SessionStatus.COMPLETED) {
+      throw new InternalServerErrorException(
+        'Completed session has no final movie',
+      );
+    }
+
+    if (session.status === SessionStatus.CLOSED) {
+      return {
+        stage: SelectionStage.CLOSED,
         preferences: preferences
           ? this.buildSelectionPreferencesResponse(preferences)
           : null,
@@ -229,8 +240,7 @@ export class SessionsService implements OnModuleDestroy {
 
     if (
       participantsCount < 2 ||
-      (session.status !== SessionStatus.READY &&
-        session.status !== SessionStatus.IN_PROGRESS)
+      session.status !== SessionStatus.READY
     ) {
       return {
         stage: SelectionStage.WAITING,
@@ -258,21 +268,6 @@ export class SessionsService implements OnModuleDestroy {
         stage: SelectionStage.WAITING_PARTNER_FILTERS,
         preferences: this.buildSelectionPreferencesResponse(preferences),
         matchedMovie: null,
-      };
-    }
-
-    const matchesCount = await this.sessionsRepository.countMatches(sessionId);
-    if (matchesCount > 0) {
-      const match =
-        await this.selectionStateRepository.findFirstMatchBySession(sessionId);
-
-      return {
-        stage: SelectionStage.MATCHED,
-        preferences: this.buildSelectionPreferencesResponse(preferences),
-        matchedMovie:
-          match?.movie && hasRussianTitle(match.movie.title)
-            ? this.buildMovieCard(match.movie)
-            : null,
       };
     }
 
@@ -319,16 +314,11 @@ export class SessionsService implements OnModuleDestroy {
     await this.ensureParticipantInSession(sessionId, participant);
 
     const selectionState = await this.getSelectionState(sessionId, participant);
-    if (
-      selectionState.stage === SelectionStage.CHOOSING ||
-      selectionState.stage === SelectionStage.MATCHED
-    ) {
+    if (selectionState.stage === SelectionStage.CHOOSING) {
       return;
     }
 
-    throw new ConflictException(
-      'Waiting for both participants to set preferences',
-    );
+    throw new ConflictException('Movie selection is not active');
   }
 
   async isSelectionReady(sessionId: string): Promise<boolean> {
@@ -337,10 +327,7 @@ export class SessionsService implements OnModuleDestroy {
       throw new NotFoundException('Session not found');
     }
 
-    if (
-      session.status !== SessionStatus.READY &&
-      session.status !== SessionStatus.IN_PROGRESS
-    ) {
+    if (session.status !== SessionStatus.READY) {
       return false;
     }
 
@@ -353,19 +340,6 @@ export class SessionsService implements OnModuleDestroy {
 
     return (
       participantsCount >= 2 && activePreferencesCount >= participantsCount
-    );
-  }
-
-  async selectFinalMovie(
-    sessionId: string,
-    participant: ParticipantContext,
-    movieId: string,
-  ): Promise<void> {
-    await this.ensureParticipantInSession(sessionId, participant);
-    await this.sessionsRepository.selectFinalMovie(sessionId, movieId);
-    this.eventEmitter.emit(
-      FINAL_SELECTED_EVENT,
-      new FinalSelectedEvent(sessionId, movieId),
     );
   }
 
@@ -470,7 +444,6 @@ export class SessionsService implements OnModuleDestroy {
     return {
       id: activeParticipant.id,
       sessionId: activeParticipant.sessionId,
-      nickname: activeParticipant.nickname,
       isCreator: activeParticipant.isCreator,
       leftAt: activeParticipant.leftAt,
     };
@@ -533,6 +506,10 @@ export class SessionsService implements OnModuleDestroy {
     currentStatus: SessionStatus,
     activeParticipantsCount: number,
   ): SessionStatus {
+    if (currentStatus === SessionStatus.COMPLETED) {
+      return currentStatus;
+    }
+
     if (activeParticipantsCount < 2) {
       return SessionStatus.WAITING;
     }
@@ -575,7 +552,7 @@ export class SessionsService implements OnModuleDestroy {
       return;
     }
 
-    await this.sessionsRepository.updateStatus(sessionId, SessionStatus.CLOSED);
+    await this.sessionsRepository.closeWithCleanup(sessionId);
     this.emitSessionUpdated(sessionId, SessionStatus.CLOSED);
   }
 
@@ -588,7 +565,7 @@ export class SessionsService implements OnModuleDestroy {
 
   private buildSessionResponse(
     session: { id: string; inviteCode: string; status: SessionStatus },
-    participant: { id: string; nickname: string | null; isCreator: boolean },
+    participant: { id: string; isCreator: boolean },
     participantsCount: number,
   ): SessionResponse {
     return {
@@ -599,7 +576,6 @@ export class SessionsService implements OnModuleDestroy {
       status: session.status,
       participant: {
         id: participant.id,
-        nickname: participant.nickname,
         isCreator: participant.isCreator,
       },
     };

@@ -23,8 +23,7 @@ describe('SessionsService', () => {
       findByInviteCode: jest.fn(),
       findById: jest.fn(),
       updateStatus: jest.fn(),
-      selectFinalMovie: jest.fn(),
-      countMatches: jest.fn(),
+      closeWithCleanup: jest.fn(),
       withTransaction: jest.fn(),
     } as unknown as jest.Mocked<SessionsRepository>;
     participantsRepository = {
@@ -41,7 +40,7 @@ describe('SessionsService', () => {
     selectionStateRepository = {
       findPreferencesByParticipant: jest.fn(),
       countActiveParticipantsWithPreferences: jest.fn(),
-      findFirstMatchBySession: jest.fn(),
+      findFinalMovie: jest.fn(),
     } as unknown as jest.Mocked<SelectionStateRepository>;
     const configService = {
       get: jest.fn().mockReturnValue('http://localhost:3000'),
@@ -78,7 +77,6 @@ describe('SessionsService', () => {
         id: 'participant-1',
         sessionId: 'session-1',
         tokenHash: 'hash',
-        nickname: null,
         isCreator: true,
         leftAt: null,
         createdAt: new Date(),
@@ -86,7 +84,7 @@ describe('SessionsService', () => {
       },
     });
 
-    const result = await service.create({});
+    const result = await service.create();
 
     expect(result.session.sessionId).toBe('session-1');
     expect(result.session.participantsCount).toBe(1);
@@ -95,7 +93,6 @@ describe('SessionsService', () => {
     expect(result.session).not.toHaveProperty('participantToken');
     expect(participantsService.createAnonymous.mock.calls[0]).toEqual([
       'session-1',
-      undefined,
       true,
     ]);
   });
@@ -116,7 +113,6 @@ describe('SessionsService', () => {
         id: 'participant-2',
         sessionId: 'session-1',
         tokenHash: 'hash',
-        nickname: 'Alex',
         isCreator: false,
         leftAt: null,
         createdAt: new Date(),
@@ -132,7 +128,7 @@ describe('SessionsService', () => {
       updatedAt: new Date(),
     });
 
-    const result = await service.join('abc', { nickname: 'Alex' });
+    const result = await service.join('abc');
 
     expect(result.session.status).toBe(SessionStatus.READY);
     expect(result.session.participantsCount).toBe(2);
@@ -157,7 +153,6 @@ describe('SessionsService', () => {
     const result = await service.getCurrent({
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
     });
@@ -170,7 +165,6 @@ describe('SessionsService', () => {
       status: SessionStatus.READY,
       participant: {
         id: 'participant-1',
-        nickname: 'Sam',
         isCreator: true,
       },
     });
@@ -183,7 +177,6 @@ describe('SessionsService', () => {
       service.getCurrent({
         id: 'participant-1',
         sessionId: 'missing-session',
-        nickname: null,
         isCreator: false,
         leftAt: null,
       }),
@@ -207,7 +200,6 @@ describe('SessionsService', () => {
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -236,7 +228,6 @@ describe('SessionsService', () => {
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -265,7 +256,6 @@ describe('SessionsService', () => {
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -277,7 +267,7 @@ describe('SessionsService', () => {
     });
   });
 
-  it('returns choosing selection state when preferences exist without matches', async () => {
+  it('returns choosing selection state when preferences exist without a final movie', async () => {
     const createdAt = new Date('2026-01-01T00:00:00.000Z');
     const updatedAt = new Date('2026-01-02T00:00:00.000Z');
     sessionsRepository.findById.mockResolvedValue({
@@ -303,12 +293,9 @@ describe('SessionsService', () => {
     selectionStateRepository.countActiveParticipantsWithPreferences.mockResolvedValue(
       2,
     );
-    sessionsRepository.countMatches.mockResolvedValue(0);
-
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -360,7 +347,6 @@ describe('SessionsService', () => {
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -380,16 +366,15 @@ describe('SessionsService', () => {
       },
       matchedMovie: null,
     });
-    expect(sessionsRepository.countMatches.mock.calls).toHaveLength(0);
   });
 
-  it('returns matched selection state when a match exists', async () => {
+  it('returns matched selection state when a completed session has a final movie', async () => {
     const now = new Date('2026-01-01T00:00:00.000Z');
     sessionsRepository.findById.mockResolvedValue({
       id: 'session-1',
       inviteCode: 'abc',
-      status: SessionStatus.READY,
-      finalMovieId: null,
+      status: SessionStatus.COMPLETED,
+      finalMovieId: 'movie-1',
       createdAt: now,
       updatedAt: now,
     });
@@ -405,37 +390,26 @@ describe('SessionsService', () => {
       createdAt: now,
       updatedAt: now,
     });
-    selectionStateRepository.countActiveParticipantsWithPreferences.mockResolvedValue(
-      2,
-    );
-    sessionsRepository.countMatches.mockResolvedValue(1);
-    selectionStateRepository.findFirstMatchBySession.mockResolvedValue({
-      id: 'match-1',
-      sessionId: 'session-1',
-      movieId: 'movie-1',
+    selectionStateRepository.findFinalMovie.mockResolvedValue({
+      id: 'movie-1',
+      poiskinoId: 'pk-1',
+      title: 'Схватка',
+      originalTitle: 'Heat',
+      description: 'A heist movie',
+      posterUrl: 'https://example.com/poster.jpg',
+      rating: 8.2,
+      releaseYear: 1995,
+      durationMinutes: 170,
+      genreIds: [80],
+      genres: ['crime'],
+      payload: null,
       createdAt: now,
-      movie: {
-        id: 'movie-1',
-        poiskinoId: 'pk-1',
-        title: 'Схватка',
-        originalTitle: 'Heat',
-        description: 'A heist movie',
-        posterUrl: 'https://example.com/poster.jpg',
-        rating: 8.2,
-        releaseYear: 1995,
-        durationMinutes: 170,
-        genreIds: [80],
-        genres: ['crime'],
-        payload: null,
-        createdAt: now,
-        updatedAt: now,
-      },
+      updatedAt: now,
     });
 
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
@@ -466,18 +440,36 @@ describe('SessionsService', () => {
         genres: ['crime'],
       },
     });
-    expect(selectionStateRepository.findFirstMatchBySession.mock.calls[0]).toEqual([
-      'session-1',
+    expect(selectionStateRepository.findFinalMovie.mock.calls[0]).toEqual([
+      'movie-1',
     ]);
   });
 
-  it('returns finished selection state before matched for completed sessions', async () => {
+  it('rejects further movie selection after a final movie is found', async () => {
+    jest.spyOn(service, 'ensureParticipantInSession').mockResolvedValue();
+    jest.spyOn(service, 'getSelectionState').mockResolvedValue({
+      stage: SelectionStage.MATCHED,
+      preferences: null,
+      matchedMovie: null,
+    });
+
+    await expect(
+      service.ensureSelectionReady('session-1', {
+        id: 'participant-1',
+        sessionId: 'session-1',
+        isCreator: true,
+        leftAt: null,
+      }),
+    ).rejects.toThrow('Movie selection is not active');
+  });
+
+  it('rejects completed sessions without a final movie', async () => {
     const now = new Date('2026-01-01T00:00:00.000Z');
     sessionsRepository.findById.mockResolvedValue({
       id: 'session-1',
       inviteCode: 'abc',
       status: SessionStatus.COMPLETED,
-      finalMovieId: 'movie-1',
+      finalMovieId: null,
       createdAt: now,
       updatedAt: now,
     });
@@ -494,17 +486,14 @@ describe('SessionsService', () => {
       updatedAt: now,
     });
 
-    const result = await service.getSelectionState('session-1', {
-      id: 'participant-1',
-      sessionId: 'session-1',
-      nickname: null,
-      isCreator: true,
-      leftAt: null,
-    });
-
-    expect(result.stage).toBe(SelectionStage.FINISHED);
-    expect(result.matchedMovie).toBeNull();
-    expect(sessionsRepository.countMatches.mock.calls).toHaveLength(0);
+    await expect(
+      service.getSelectionState('session-1', {
+        id: 'participant-1',
+        sessionId: 'session-1',
+        isCreator: true,
+        leftAt: null,
+      }),
+    ).rejects.toThrow('Completed session has no final movie');
   });
 
   it('reports selection ready only after both active participants have preferences', async () => {
@@ -530,7 +519,7 @@ describe('SessionsService', () => {
     await expect(service.isSelectionReady('session-1')).resolves.toBe(true);
   });
 
-  it('returns finished selection state for closed sessions', async () => {
+  it('returns closed selection state for closed sessions', async () => {
     sessionsRepository.findById.mockResolvedValue({
       id: 'session-1',
       inviteCode: 'abc',
@@ -547,13 +536,12 @@ describe('SessionsService', () => {
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: null,
       isCreator: true,
       leftAt: null,
     });
 
     expect(result).toEqual({
-      stage: SelectionStage.FINISHED,
+      stage: SelectionStage.CLOSED,
       preferences: null,
       matchedMovie: null,
     });
@@ -573,7 +561,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
       createdAt: new Date(),
@@ -583,7 +570,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: new Date(),
       createdAt: new Date(),
@@ -594,7 +580,6 @@ describe('SessionsService', () => {
     const result = await service.leave('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
     });
@@ -604,9 +589,8 @@ describe('SessionsService', () => {
 
     await jest.advanceTimersByTimeAsync(30_000);
 
-    expect(sessionsRepository.updateStatus.mock.calls[0]).toEqual([
+    expect(sessionsRepository.closeWithCleanup.mock.calls[0]).toEqual([
       'session-1',
-      SessionStatus.CLOSED,
     ]);
   });
 
@@ -623,7 +607,6 @@ describe('SessionsService', () => {
       id: 'participant-2',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Alex',
       isCreator: false,
       leftAt: null,
       createdAt: new Date(),
@@ -634,7 +617,6 @@ describe('SessionsService', () => {
     const result = await service.leave('session-1', {
       id: 'participant-2',
       sessionId: 'session-1',
-      nickname: 'Alex',
       isCreator: false,
       leftAt: null,
     });
@@ -663,7 +645,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
       createdAt: new Date(),
@@ -674,7 +655,6 @@ describe('SessionsService', () => {
     const result = await service.leave('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
     });
@@ -690,12 +670,12 @@ describe('SessionsService', () => {
     ]);
   });
 
-  it('does not count matches when resolving leave status', async () => {
+  it('preserves a completed session when a participant leaves', async () => {
     sessionsRepository.findById.mockResolvedValue({
       id: 'session-1',
       inviteCode: 'abc',
-      status: SessionStatus.READY,
-      finalMovieId: null,
+      status: SessionStatus.COMPLETED,
+      finalMovieId: 'movie-1',
       createdAt: new Date(),
       updatedAt: new Date(),
     });
@@ -703,7 +683,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
       createdAt: new Date(),
@@ -714,14 +693,50 @@ describe('SessionsService', () => {
     const result = await service.leave('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
     });
 
-    expect(result.status).toBe(SessionStatus.WAITING);
+    expect(result.status).toBe(SessionStatus.COMPLETED);
     expect(result.participantsCount).toBe(1);
-    expect(sessionsRepository.countMatches.mock.calls).toHaveLength(0);
+    expect(sessionsRepository.updateStatus.mock.calls).toHaveLength(0);
+  });
+
+  it('closes a completed session after its last participant leaves', async () => {
+    jest.useFakeTimers();
+    sessionsRepository.findById.mockResolvedValue({
+      id: 'session-1',
+      inviteCode: 'abc',
+      status: SessionStatus.COMPLETED,
+      finalMovieId: 'movie-1',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.findById.mockResolvedValue({
+      id: 'participant-1',
+      sessionId: 'session-1',
+      tokenHash: 'hash',
+      isCreator: true,
+      leftAt: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    participantsRepository.countActiveBySession.mockResolvedValue(0);
+
+    const result = await service.leave('session-1', {
+      id: 'participant-1',
+      sessionId: 'session-1',
+      isCreator: true,
+      leftAt: null,
+    });
+
+    expect(result.status).toBe(SessionStatus.COMPLETED);
+
+    await jest.advanceTimersByTimeAsync(30_000);
+
+    expect(sessionsRepository.closeWithCleanup.mock.calls[0]).toEqual([
+      'session-1',
+    ]);
   });
 
   it('rejects a replacement participant after two participants have existed', async () => {
@@ -735,7 +750,7 @@ describe('SessionsService', () => {
     });
     participantsRepository.countBySession.mockResolvedValue(2);
 
-    await expect(service.join('abc', { nickname: 'New' })).rejects.toThrow(
+    await expect(service.join('abc')).rejects.toThrow(
       'Session already has two participants',
     );
     expect(participantsService.createAnonymous.mock.calls).toHaveLength(0);
@@ -771,7 +786,6 @@ describe('SessionsService', () => {
     participantsService.validateToken.mockResolvedValue({
       id: 'participant-2',
       sessionId: 'session-1',
-      nickname: 'Alex',
       isCreator: false,
       leftAt,
     });
@@ -779,7 +793,6 @@ describe('SessionsService', () => {
       id: 'participant-2',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Alex',
       isCreator: false,
       leftAt,
       createdAt: new Date(),
@@ -792,14 +805,13 @@ describe('SessionsService', () => {
       id: 'participant-2',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Alex',
       isCreator: false,
       leftAt: null,
       createdAt: new Date(),
       updatedAt: new Date(),
     });
 
-    const result = await service.join('abc', { nickname: 'Ignored' }, 'token');
+    const result = await service.join('abc', 'token');
 
     expect(result.participantToken).toBeUndefined();
     expect(result.session.status).toBe(SessionStatus.READY);
@@ -823,13 +835,12 @@ describe('SessionsService', () => {
     participantsService.validateToken.mockResolvedValue({
       id: 'participant-other',
       sessionId: 'session-other',
-      nickname: null,
       isCreator: false,
       leftAt: null,
     });
     participantsRepository.countBySession.mockResolvedValue(2);
 
-    await expect(service.join('abc', {}, 'other-token')).rejects.toThrow(
+    await expect(service.join('abc', 'other-token')).rejects.toThrow(
       'Session already has two participants',
     );
     expect(participantsService.createAnonymous.mock.calls).toHaveLength(0);
@@ -849,7 +860,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: new Date(),
       createdAt: new Date(),
@@ -859,7 +869,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: new Date(),
       createdAt: new Date(),
@@ -869,7 +878,6 @@ describe('SessionsService', () => {
       id: 'participant-1',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
       createdAt: new Date(),
@@ -882,7 +890,6 @@ describe('SessionsService', () => {
     await service.leave('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: null,
     });
@@ -890,7 +897,6 @@ describe('SessionsService', () => {
     await service.rejoin({
       id: 'participant-1',
       sessionId: 'session-1',
-      nickname: 'Sam',
       isCreator: true,
       leftAt: new Date(),
     });
@@ -901,6 +907,7 @@ describe('SessionsService', () => {
       'session-1',
       SessionStatus.CLOSED,
     ]);
+    expect(sessionsRepository.closeWithCleanup.mock.calls).toHaveLength(0);
   });
 
   it('reactivates an old participant and marks the session ready', async () => {
@@ -916,7 +923,6 @@ describe('SessionsService', () => {
       id: 'participant-2',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Alex',
       isCreator: false,
       leftAt: new Date(),
       createdAt: new Date(),
@@ -927,7 +933,6 @@ describe('SessionsService', () => {
       id: 'participant-2',
       sessionId: 'session-1',
       tokenHash: 'hash',
-      nickname: 'Alex',
       isCreator: false,
       leftAt: null,
       createdAt: new Date(),
@@ -937,7 +942,6 @@ describe('SessionsService', () => {
     const result = await service.rejoin({
       id: 'participant-2',
       sessionId: 'session-1',
-      nickname: 'Alex',
       isCreator: false,
       leftAt: new Date(),
     });
