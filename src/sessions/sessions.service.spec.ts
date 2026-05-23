@@ -23,8 +23,6 @@ describe('SessionsService', () => {
       findByInviteCode: jest.fn(),
       findById: jest.fn(),
       updateStatus: jest.fn(),
-      selectFinalMovie: jest.fn(),
-      countMatches: jest.fn(),
       withTransaction: jest.fn(),
     } as unknown as jest.Mocked<SessionsRepository>;
     participantsRepository = {
@@ -41,7 +39,7 @@ describe('SessionsService', () => {
     selectionStateRepository = {
       findPreferencesByParticipant: jest.fn(),
       countActiveParticipantsWithPreferences: jest.fn(),
-      findFirstMatchBySession: jest.fn(),
+      findFinalMovie: jest.fn(),
     } as unknown as jest.Mocked<SelectionStateRepository>;
     const configService = {
       get: jest.fn().mockReturnValue('http://localhost:3000'),
@@ -268,7 +266,7 @@ describe('SessionsService', () => {
     });
   });
 
-  it('returns choosing selection state when preferences exist without matches', async () => {
+  it('returns choosing selection state when preferences exist without a final movie', async () => {
     const createdAt = new Date('2026-01-01T00:00:00.000Z');
     const updatedAt = new Date('2026-01-02T00:00:00.000Z');
     sessionsRepository.findById.mockResolvedValue({
@@ -294,8 +292,6 @@ describe('SessionsService', () => {
     selectionStateRepository.countActiveParticipantsWithPreferences.mockResolvedValue(
       2,
     );
-    sessionsRepository.countMatches.mockResolvedValue(0);
-
     const result = await service.getSelectionState('session-1', {
       id: 'participant-1',
       sessionId: 'session-1',
@@ -369,16 +365,15 @@ describe('SessionsService', () => {
       },
       matchedMovie: null,
     });
-    expect(sessionsRepository.countMatches.mock.calls).toHaveLength(0);
   });
 
-  it('returns matched selection state when a match exists', async () => {
+  it('returns matched selection state when a completed session has a final movie', async () => {
     const now = new Date('2026-01-01T00:00:00.000Z');
     sessionsRepository.findById.mockResolvedValue({
       id: 'session-1',
       inviteCode: 'abc',
-      status: SessionStatus.READY,
-      finalMovieId: null,
+      status: SessionStatus.COMPLETED,
+      finalMovieId: 'movie-1',
       createdAt: now,
       updatedAt: now,
     });
@@ -394,31 +389,21 @@ describe('SessionsService', () => {
       createdAt: now,
       updatedAt: now,
     });
-    selectionStateRepository.countActiveParticipantsWithPreferences.mockResolvedValue(
-      2,
-    );
-    sessionsRepository.countMatches.mockResolvedValue(1);
-    selectionStateRepository.findFirstMatchBySession.mockResolvedValue({
-      id: 'match-1',
-      sessionId: 'session-1',
-      movieId: 'movie-1',
+    selectionStateRepository.findFinalMovie.mockResolvedValue({
+      id: 'movie-1',
+      poiskinoId: 'pk-1',
+      title: 'Схватка',
+      originalTitle: 'Heat',
+      description: 'A heist movie',
+      posterUrl: 'https://example.com/poster.jpg',
+      rating: 8.2,
+      releaseYear: 1995,
+      durationMinutes: 170,
+      genreIds: [80],
+      genres: ['crime'],
+      payload: null,
       createdAt: now,
-      movie: {
-        id: 'movie-1',
-        poiskinoId: 'pk-1',
-        title: 'Схватка',
-        originalTitle: 'Heat',
-        description: 'A heist movie',
-        posterUrl: 'https://example.com/poster.jpg',
-        rating: 8.2,
-        releaseYear: 1995,
-        durationMinutes: 170,
-        genreIds: [80],
-        genres: ['crime'],
-        payload: null,
-        createdAt: now,
-        updatedAt: now,
-      },
+      updatedAt: now,
     });
 
     const result = await service.getSelectionState('session-1', {
@@ -454,18 +439,36 @@ describe('SessionsService', () => {
         genres: ['crime'],
       },
     });
-    expect(selectionStateRepository.findFirstMatchBySession.mock.calls[0]).toEqual([
-      'session-1',
+    expect(selectionStateRepository.findFinalMovie.mock.calls[0]).toEqual([
+      'movie-1',
     ]);
   });
 
-  it('returns finished selection state before matched for completed sessions', async () => {
+  it('rejects further movie selection after a final movie is found', async () => {
+    jest.spyOn(service, 'ensureParticipantInSession').mockResolvedValue();
+    jest.spyOn(service, 'getSelectionState').mockResolvedValue({
+      stage: SelectionStage.MATCHED,
+      preferences: null,
+      matchedMovie: null,
+    });
+
+    await expect(
+      service.ensureSelectionReady('session-1', {
+        id: 'participant-1',
+        sessionId: 'session-1',
+        isCreator: true,
+        leftAt: null,
+      }),
+    ).rejects.toThrow('Movie selection is not active');
+  });
+
+  it('returns finished selection state for completed sessions without a final movie', async () => {
     const now = new Date('2026-01-01T00:00:00.000Z');
     sessionsRepository.findById.mockResolvedValue({
       id: 'session-1',
       inviteCode: 'abc',
       status: SessionStatus.COMPLETED,
-      finalMovieId: 'movie-1',
+      finalMovieId: null,
       createdAt: now,
       updatedAt: now,
     });
@@ -491,7 +494,6 @@ describe('SessionsService', () => {
 
     expect(result.stage).toBe(SelectionStage.FINISHED);
     expect(result.matchedMovie).toBeNull();
-    expect(sessionsRepository.countMatches.mock.calls).toHaveLength(0);
   });
 
   it('reports selection ready only after both active participants have preferences', async () => {
@@ -669,12 +671,12 @@ describe('SessionsService', () => {
     ]);
   });
 
-  it('does not count matches when resolving leave status', async () => {
+  it('preserves a completed session when a participant leaves', async () => {
     sessionsRepository.findById.mockResolvedValue({
       id: 'session-1',
       inviteCode: 'abc',
-      status: SessionStatus.READY,
-      finalMovieId: null,
+      status: SessionStatus.COMPLETED,
+      finalMovieId: 'movie-1',
       createdAt: new Date(),
       updatedAt: new Date(),
     });
@@ -696,9 +698,9 @@ describe('SessionsService', () => {
       leftAt: null,
     });
 
-    expect(result.status).toBe(SessionStatus.WAITING);
+    expect(result.status).toBe(SessionStatus.COMPLETED);
     expect(result.participantsCount).toBe(1);
-    expect(sessionsRepository.countMatches.mock.calls).toHaveLength(0);
+    expect(sessionsRepository.updateStatus.mock.calls).toHaveLength(0);
   });
 
   it('rejects a replacement participant after two participants have existed', async () => {

@@ -31,7 +31,6 @@ model Session {
   participants Participant[]
   preferences  SessionPreference[]
   swipes       Swipe[]
-  matches      Match[]
   movieCursors ParticipantMovieCursor[]
   deckMovies   SessionDeckMovie[]
   finalMovie   Movie?                   @relation("FinalMovie", fields: [finalMovieId], references: [id])
@@ -92,7 +91,6 @@ model Movie {
   updatedAt       DateTime @updatedAt
 
   swipes        Swipe[]
-  matches       Match[]
   movieCursors  ParticipantMovieCursor[]
   deckEntries   SessionDeckMovie[]
   finalSessions Session[]                @relation("FinalMovie")
@@ -148,17 +146,4 @@ model Swipe {
 
   @@unique([sessionId, participantId, movieId])
   @@index([sessionId, movieId, decision])
-}
-
-model Match {
-  id        String   @id @default(uuid())
-  sessionId String
-  movieId   String
-  createdAt DateTime @default(now())
-
-  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  movie   Movie   @relation(fields: [movieId], references: [id], onDelete: Cascade)
-
-  @@unique([sessionId, movieId])
-  @@index([sessionId])
 }

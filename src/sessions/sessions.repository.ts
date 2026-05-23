@@ -25,20 +25,6 @@ export class SessionsRepository {
     });
   }
 
-  async selectFinalMovie(id: string, movieId: string): Promise<Session> {
-    return this.prisma.session.update({
-      where: { id },
-      data: {
-        status: SessionStatus.COMPLETED,
-        finalMovieId: movieId,
-      },
-    });
-  }
-
-  async countMatches(id: string): Promise<number> {
-    return this.prisma.match.count({ where: { sessionId: id } });
-  }
-
   async withTransaction<T>(
     callback: (tx: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {

@@ -23,10 +23,6 @@ import {
   SessionResponse,
 } from './dto/session-response.dto';
 import {
-  FINAL_SELECTED_EVENT,
-  FinalSelectedEvent,
-} from './events/final-selected.event';
-import {
   SESSION_UPDATED_EVENT,
   SessionUpdatedEvent,
 } from './events/session-updated.event';
@@ -208,6 +204,23 @@ export class SessionsService implements OnModuleDestroy {
       ),
     ]);
 
+    if (session.finalMovieId) {
+      const matchedMovie = await this.selectionStateRepository.findFinalMovie(
+        session.finalMovieId,
+      );
+
+      return {
+        stage: SelectionStage.MATCHED,
+        preferences: preferences
+          ? this.buildSelectionPreferencesResponse(preferences)
+          : null,
+        matchedMovie:
+          matchedMovie && hasRussianTitle(matchedMovie.title)
+            ? this.buildMovieCard(matchedMovie)
+            : null,
+      };
+    }
+
     if (
       session.status === SessionStatus.COMPLETED ||
       session.status === SessionStatus.CLOSED
@@ -255,21 +268,6 @@ export class SessionsService implements OnModuleDestroy {
       };
     }
 
-    const matchesCount = await this.sessionsRepository.countMatches(sessionId);
-    if (matchesCount > 0) {
-      const match =
-        await this.selectionStateRepository.findFirstMatchBySession(sessionId);
-
-      return {
-        stage: SelectionStage.MATCHED,
-        preferences: this.buildSelectionPreferencesResponse(preferences),
-        matchedMovie:
-          match?.movie && hasRussianTitle(match.movie.title)
-            ? this.buildMovieCard(match.movie)
-            : null,
-      };
-    }
-
     return {
       stage: SelectionStage.CHOOSING,
       preferences: this.buildSelectionPreferencesResponse(preferences),
@@ -313,16 +311,11 @@ export class SessionsService implements OnModuleDestroy {
     await this.ensureParticipantInSession(sessionId, participant);
 
     const selectionState = await this.getSelectionState(sessionId, participant);
-    if (
-      selectionState.stage === SelectionStage.CHOOSING ||
-      selectionState.stage === SelectionStage.MATCHED
-    ) {
+    if (selectionState.stage === SelectionStage.CHOOSING) {
       return;
     }
 
-    throw new ConflictException(
-      'Waiting for both participants to set preferences',
-    );
+    throw new ConflictException('Movie selection is not active');
   }
 
   async isSelectionReady(sessionId: string): Promise<boolean> {
@@ -347,19 +340,6 @@ export class SessionsService implements OnModuleDestroy {
 
     return (
       participantsCount >= 2 && activePreferencesCount >= participantsCount
-    );
-  }
-
-  async selectFinalMovie(
-    sessionId: string,
-    participant: ParticipantContext,
-    movieId: string,
-  ): Promise<void> {
-    await this.ensureParticipantInSession(sessionId, participant);
-    await this.sessionsRepository.selectFinalMovie(sessionId, movieId);
-    this.eventEmitter.emit(
-      FINAL_SELECTED_EVENT,
-      new FinalSelectedEvent(sessionId, movieId),
     );
   }
 
@@ -526,6 +506,10 @@ export class SessionsService implements OnModuleDestroy {
     currentStatus: SessionStatus,
     activeParticipantsCount: number,
   ): SessionStatus {
+    if (currentStatus === SessionStatus.COMPLETED) {
+      return currentStatus;
+    }
+
     if (activeParticipantsCount < 2) {
       return SessionStatus.WAITING;
     }

@@ -29,10 +29,6 @@ import {
   SelectionReadyEvent,
 } from '../preferences/events/selection-ready.event';
 import {
-  FINAL_SELECTED_EVENT,
-  FinalSelectedEvent,
-} from '../sessions/events/final-selected.event';
-import {
   SESSION_UPDATED_EVENT,
   SessionUpdatedEvent,
 } from '../sessions/events/session-updated.event';
@@ -44,7 +40,6 @@ import {
 } from '../swipes/events/swipe-created.event';
 import { SwipesService } from '../swipes/swipes.service';
 import {
-  FinalSelectPayload,
   ParticipantJoinedPayload,
   ParticipantLeftPayload,
   PreferencesUpdatedPayload,
@@ -206,23 +201,10 @@ export class SessionsGateway
     return result;
   }
 
-  @SubscribeMessage('final:select')
-  async selectFinal(
-    @ConnectedSocket() client: AuthedSocket,
-    @MessageBody() payload: FinalSelectPayload,
-  ): Promise<{ selected: true }> {
-    const participant = this.getParticipant(client);
-    await this.sessionsService.selectFinalMovie(
-      participant.sessionId,
-      participant,
-      payload.movieId,
-    );
-    return { selected: true };
-  }
-
   @OnEvent(MATCH_CREATED_EVENT)
   handleMatchCreated(event: MatchCreatedEvent): void {
     this.server.to(event.sessionId).emit('match:created', event.movie);
+    this.server.to(event.sessionId).emit('session:completed');
   }
 
   @OnEvent(SWIPE_CREATED_EVENT)
@@ -267,14 +249,6 @@ export class SessionsGateway
     if (event.status === SessionStatus.CLOSED) {
       this.server.to(event.sessionId).emit('session:closed');
     }
-  }
-
-  @OnEvent(FINAL_SELECTED_EVENT)
-  handleFinalSelected(event: FinalSelectedEvent): void {
-    this.server.to(event.sessionId).emit('final:selected', {
-      movieId: event.movieId,
-    });
-    this.server.to(event.sessionId).emit('session:completed');
   }
 
   private getParticipant(client: AuthedSocket): ParticipantContext {

@@ -243,6 +243,19 @@ describe('SessionsGateway', () => {
     expect(roomEmit).toHaveBeenCalledWith('selection:ready');
   });
 
+  it('broadcasts the only match as the completed session result', () => {
+    const roomEmit = jest.fn();
+    gateway['server'] = {
+      to: jest.fn().mockReturnValue({ emit: roomEmit }),
+    } as any;
+    const movie = { id: 'movie-1', title: 'Схватка' } as any;
+
+    gateway.handleMatchCreated({ sessionId: 'session-1', movie });
+
+    expect(roomEmit).toHaveBeenCalledWith('match:created', movie);
+    expect(roomEmit).toHaveBeenCalledWith('session:completed');
+  });
+
   function createSocket(options?: {
     auth?: Record<string, string>;
     cookie?: string;

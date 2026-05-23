@@ -20,7 +20,7 @@ describe('SwipesService', () => {
       }),
     } as unknown as jest.Mocked<SwipesRepository>;
     const sessionsService = {
-      ensureParticipantInSession: jest.fn(),
+      ensureSelectionReady: jest.fn(),
     } as unknown as jest.Mocked<SessionsService>;
     const movie = {
       id: 'movie-1',
@@ -82,6 +82,10 @@ describe('SwipesService', () => {
       movieId: 'movie-1',
       decision: SwipeDecision.LIKE,
     });
+    expect(sessionsService.ensureSelectionReady.mock.calls[0]).toEqual([
+      'session-1',
+      expect.objectContaining({ id: 'participant-1' }),
+    ]);
     expect(result).toEqual({ swipeId: 'swipe-1' });
     expect(matchesService.createIfBothLiked.mock.calls[0]).toEqual([
       'session-1',
@@ -105,7 +109,7 @@ describe('SwipesService', () => {
       }),
     } as unknown as jest.Mocked<SwipesRepository>;
     const sessionsService = {
-      ensureParticipantInSession: jest.fn(),
+      ensureSelectionReady: jest.fn(),
     } as unknown as jest.Mocked<SessionsService>;
     const movie = {
       id: 'movie-1',

@@ -31,10 +31,7 @@ export class SwipesService {
     participant: ParticipantContext,
     dto: CreateSwipeDto,
   ): Promise<SwipeResponse> {
-    await this.sessionsService.ensureParticipantInSession(
-      sessionId,
-      participant,
-    );
+    await this.sessionsService.ensureSelectionReady(sessionId, participant);
     const movie = await this.moviesService.ensureMovieExists(dto.movieId);
     const decision = this.toPrismaDecision(dto.decision);
 

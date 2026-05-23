@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Match, SwipeDecision } from '@prisma/client';
+import { SessionStatus, SwipeDecision } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
 @Injectable()
@@ -16,27 +16,24 @@ export class MatchesRepository {
     });
   }
 
-  async create(sessionId: string, movieId: string): Promise<Match> {
-    return this.prisma.match.upsert({
+  async completeWithFirstMatch(
+    sessionId: string,
+    movieId: string,
+  ): Promise<boolean> {
+    const result = await this.prisma.session.updateMany({
       where: {
-        sessionId_movieId: {
-          sessionId,
-          movieId,
+        id: sessionId,
+        finalMovieId: null,
+        status: {
+          in: [SessionStatus.READY, SessionStatus.IN_PROGRESS],
         },
       },
-      update: {},
-      create: {
-        sessionId,
-        movieId,
+      data: {
+        finalMovieId: movieId,
+        status: SessionStatus.COMPLETED,
       },
     });
-  }
 
-  async findBySession(sessionId: string): Promise<Array<Match & { movie: NonNullable<unknown> }>> {
-    return this.prisma.match.findMany({
-      where: { sessionId },
-      include: { movie: true },
-      orderBy: { createdAt: 'asc' },
-    });
+    return result.count === 1;
   }
 }

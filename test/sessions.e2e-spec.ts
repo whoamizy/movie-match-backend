@@ -16,7 +16,7 @@ describe('sessions REST contract', () => {
   const sessions = new Map<string, any>();
   const participants: any[] = [];
   const sessionPreferences: any[] = [];
-  const matches: any[] = [];
+  const movies = new Map<string, any>();
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
@@ -140,29 +140,9 @@ describe('sessions REST contract', () => {
             ),
           ),
         },
-        match: {
-          count: jest.fn(({ where }: { where: { sessionId: string } }) =>
-            Promise.resolve(
-              matches.filter((match) => match.sessionId === where.sessionId)
-                .length,
-            ),
-          ),
-          findFirst: jest.fn(
-            ({
-              where,
-            }: {
-              where: { sessionId: string };
-              include: { movie: true };
-              orderBy: { createdAt: 'asc' };
-            }) =>
-              Promise.resolve(
-                matches
-                  .filter((match) => match.sessionId === where.sessionId)
-                  .sort(
-                    (left, right) =>
-                      left.createdAt.getTime() - right.createdAt.getTime(),
-                  )[0] ?? null,
-              ),
+        movie: {
+          findUnique: jest.fn(({ where }: { where: { id: string } }) =>
+            Promise.resolve(movies.get(where.id) ?? null),
           ),
         },
       })
@@ -351,27 +331,27 @@ describe('sessions REST contract', () => {
 
     expect(choosingResponse.body.stage).toBe('CHOOSING');
 
-    matches.push({
-      id: 'match-1',
-      sessionId: createResponse.body.sessionId,
-      movieId: 'movie-1',
+    movies.set('movie-1', {
+      id: 'movie-1',
+      poiskinoId: 'pk-1',
+      title: 'Схватка',
+      originalTitle: 'Heat',
+      description: 'A heist movie',
+      posterUrl: 'https://example.com/poster.jpg',
+      rating: 8.2,
+      releaseYear: 1995,
+      durationMinutes: 170,
+      genreIds: [80],
+      genres: ['crime'],
+      payload: null,
       createdAt: new Date(),
-      movie: {
-        id: 'movie-1',
-        poiskinoId: 'pk-1',
-        title: 'Схватка',
-        originalTitle: 'Heat',
-        description: 'A heist movie',
-        posterUrl: 'https://example.com/poster.jpg',
-        rating: 8.2,
-        releaseYear: 1995,
-        durationMinutes: 170,
-        genreIds: [80],
-        genres: ['crime'],
-        payload: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      },
+      updatedAt: new Date(),
+    });
+    const sessionId = String(createResponse.body.sessionId);
+    sessions.set(sessionId, {
+      ...sessions.get(sessionId),
+      status: SessionStatus.COMPLETED,
+      finalMovieId: 'movie-1',
     });
 
     const matchedResponse = await request(httpServer)
