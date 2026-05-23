@@ -68,13 +68,17 @@ export class MoviesService {
       }
     }
 
-    await this.ensureDeckForSession(sessionId);
-
-    const nextMovie =
-      await this.moviesRepository.findNextDeckMovieForParticipant(
+    let nextMovie = await this.moviesRepository.findNextDeckMovieForParticipant(
+      sessionId,
+      participant.id,
+    );
+    if (!nextMovie) {
+      await this.ensureDeckForSession(sessionId);
+      nextMovie = await this.moviesRepository.findNextDeckMovieForParticipant(
         sessionId,
         participant.id,
       );
+    }
     if (!nextMovie) {
       return { movie: null };
     }
@@ -129,48 +133,42 @@ export class MoviesService {
   }
 
   async ensureDeckForSession(sessionId: string): Promise<void> {
-    const existingDeckCount =
-      await this.moviesRepository.countDeckMovies(sessionId);
-    if (existingDeckCount > 0) {
-      return;
-    }
-
     const preferences =
       await this.preferencesRepository.findActiveBySession(sessionId);
     if (preferences.length === 0) {
       return;
     }
 
+    const existingMovieIds = new Set(
+      await this.moviesRepository.findDeckMovieIds(sessionId),
+    );
     let candidates = await this.moviesRepository.findCandidatePool(
+      sessionId,
       ROOM_DECK_CANDIDATE_POOL_LIMIT,
     );
+    let rankedCandidates = this.buildRankedDeck(candidates, preferences);
 
-    if (candidates.length < ROOM_DECK_TARGET_SIZE) {
-      await this.prefillMoviePool(preferences);
-      candidates = await this.moviesRepository.findCandidatePool(
-        ROOM_DECK_CANDIDATE_POOL_LIMIT,
+    if (rankedCandidates.length < ROOM_DECK_TARGET_SIZE) {
+      const fetchedMovies = await this.prefillMoviePool(sessionId, preferences);
+      candidates = this.mergeCandidateMovies(
+        candidates,
+        fetchedMovies,
+        existingMovieIds,
       );
+      rankedCandidates = this.buildRankedDeck(candidates, preferences);
     }
 
-    const deck = this.buildRankedDeck(candidates, preferences).slice(
-      0,
-      ROOM_DECK_TARGET_SIZE,
-    );
+    const deck = rankedCandidates.slice(0, ROOM_DECK_TARGET_SIZE);
     if (deck.length === 0) {
       return;
     }
 
-    const latestDeckCount =
-      await this.moviesRepository.countDeckMovies(sessionId);
-    if (latestDeckCount > 0) {
-      return;
-    }
-
+    const firstRank = await this.moviesRepository.findNextDeckRank(sessionId);
     await this.moviesRepository.createDeckMovies(
       sessionId,
       deck.map((movie, index) => ({
         movieId: movie.movie.id,
-        rank: index + 1,
+        rank: firstRank + index,
         score: movie.score,
       })),
     );
@@ -264,8 +262,14 @@ export class MoviesService {
   }
 
   private async prefillMoviePool(
+    sessionId: string,
     preferences: SessionPreference[],
-  ): Promise<void> {
+  ): Promise<Movie[]> {
+    const feedState = await this.moviesRepository.findMovieFeedState(sessionId);
+    if (!feedState || feedState.tmdbExhausted) {
+      return [];
+    }
+
     const genreIds = this.uniqueSorted(
       preferences.flatMap((preference) => preference.genreIds),
     );
@@ -281,21 +285,64 @@ export class MoviesService {
             releaseYearTo: this.getCurrentYear(),
           };
     const genreNameById = await this.getGenreNameById();
+    const movies: Movie[] = [];
 
-    for (let page = 1; page <= MAX_TMDB_DECK_PREFILL_PAGES; page += 1) {
+    for (
+      let page = feedState.nextTmdbPage;
+      page < feedState.nextTmdbPage + MAX_TMDB_DECK_PREFILL_PAGES &&
+      page <= MAX_TMDB_DISCOVER_PAGE;
+      page += 1
+    ) {
       const response = await this.tmdbClient.discoverMovies(criteria, page);
+      if (response.totalPages === 0) {
+        return movies;
+      }
+
       for (const movie of response.movies) {
         const normalized = this.normalizeTmdbMovie(movie, genreNameById);
         if (normalized) {
-          await this.moviesRepository.upsertFromExternal(normalized);
+          movies.push(await this.moviesRepository.upsertFromExternal(normalized));
         }
       }
 
       const totalPages = Math.min(response.totalPages, MAX_TMDB_DISCOVER_PAGE);
-      if (totalPages === 0 || page >= totalPages) {
-        return;
+      const exhausted = page >= totalPages;
+      await this.moviesRepository.updateMovieFeedState(sessionId, {
+        nextTmdbPage: Math.min(page + 1, MAX_TMDB_DISCOVER_PAGE + 1),
+        tmdbExhausted: exhausted,
+      });
+      if (exhausted) {
+        return movies;
       }
     }
+
+    if (
+      feedState.nextTmdbPage + MAX_TMDB_DECK_PREFILL_PAGES >
+      MAX_TMDB_DISCOVER_PAGE
+    ) {
+      await this.moviesRepository.updateMovieFeedState(sessionId, {
+        nextTmdbPage: MAX_TMDB_DISCOVER_PAGE + 1,
+        tmdbExhausted: true,
+      });
+    }
+
+    return movies;
+  }
+
+  private mergeCandidateMovies(
+    cachedMovies: Movie[],
+    fetchedMovies: Movie[],
+    existingMovieIds: Set<string>,
+  ): Movie[] {
+    const candidates = new Map<string, Movie>();
+
+    for (const movie of [...cachedMovies, ...fetchedMovies]) {
+      if (!existingMovieIds.has(movie.id)) {
+        candidates.set(movie.id, movie);
+      }
+    }
+
+    return [...candidates.values()];
   }
 
   private buildRankedDeck(

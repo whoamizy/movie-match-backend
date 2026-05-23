@@ -2,23 +2,31 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, Session, SessionStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 
+type SessionRecord = Omit<
+  Session,
+  'movieFeedNextTmdbPage' | 'movieFeedTmdbExhausted'
+>;
+
 @Injectable()
 export class SessionsRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  async create(inviteCode: string): Promise<Session> {
+  async create(inviteCode: string): Promise<SessionRecord> {
     return this.prisma.session.create({ data: { inviteCode } });
   }
 
-  async findByInviteCode(inviteCode: string): Promise<Session | null> {
+  async findByInviteCode(inviteCode: string): Promise<SessionRecord | null> {
     return this.prisma.session.findUnique({ where: { inviteCode } });
   }
 
-  async findById(id: string): Promise<Session | null> {
+  async findById(id: string): Promise<SessionRecord | null> {
     return this.prisma.session.findUnique({ where: { id } });
   }
 
-  async updateStatus(id: string, status: SessionStatus): Promise<Session> {
+  async updateStatus(
+    id: string,
+    status: SessionStatus,
+  ): Promise<SessionRecord> {
     return this.prisma.session.update({
       where: { id },
       data: { status },

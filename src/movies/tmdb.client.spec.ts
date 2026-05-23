@@ -87,7 +87,7 @@ describe('TmdbClient', () => {
     expect((url as URL).searchParams.get('page')).toBe('2');
     expect((url as URL).searchParams.get('include_adult')).toBe('false');
     expect((url as URL).searchParams.get('sort_by')).toBe('popularity.desc');
-    expect((url as URL).searchParams.get('with_genres')).toBe('18,35');
+    expect((url as URL).searchParams.get('with_genres')).toBe('18|35');
     expect((url as URL).searchParams.get('vote_average.gte')).toBe('7');
     expect((url as URL).searchParams.get('primary_release_date.gte')).toBe(
       '1999-01-01',
