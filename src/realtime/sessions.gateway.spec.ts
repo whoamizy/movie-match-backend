@@ -156,11 +156,7 @@ describe('SessionsGateway', () => {
     expect(client.data.participant?.leftAt).toBeInstanceOf(Date);
   });
 
-  it('broadcasts the updated participants count when a socket disconnects', async () => {
-    sessionsService.leave.mockResolvedValue({
-      status: SessionStatus.WAITING,
-      participantsCount: 1,
-    });
+  it('does not leave a session when a socket disconnects', () => {
     const roomEmit = jest.fn();
     const serverTo = jest.fn().mockReturnValue({
       emit: roomEmit,
@@ -175,40 +171,28 @@ describe('SessionsGateway', () => {
       isCreator: false,
     };
 
-    await gateway.handleDisconnect(client);
+    gateway.handleDisconnect(client);
 
-    expect(sessionsService.leave).toHaveBeenCalledWith('session-1', {
-      ...participant,
-      id: 'participant-2',
-      isCreator: false,
-    });
-    expect(serverTo).toHaveBeenCalledWith('session-1');
-    expect(roomEmit).toHaveBeenCalledWith('participant:left', {
-      participantId: 'participant-2',
-      status: SessionStatus.WAITING,
-      participantsCount: 1,
-    });
-    expect(client.data.participant?.leftAt).toBeInstanceOf(Date);
+    expect(sessionsService.leave).not.toHaveBeenCalled();
+    expect(serverTo).not.toHaveBeenCalled();
+    expect(roomEmit).not.toHaveBeenCalled();
+    expect(client.data.participant?.leftAt).toBeNull();
   });
 
-  it('does not mark a participant left until their last socket disconnects', async () => {
+  it('does not mark a participant left when all sockets disconnect', async () => {
     participantsService.validateToken.mockResolvedValue(participant);
     sessionsService.rejoin.mockResolvedValue(participant);
     sessionsService.getState.mockResolvedValue(sessionState);
-    sessionsService.leave.mockResolvedValue({
-      status: SessionStatus.WAITING,
-      participantsCount: 1,
-    });
     const firstClient = createSocket({ cookie: 'participantToken=token' });
     const secondClient = createSocket({ cookie: 'participantToken=token' });
 
     await gateway.handleConnection(firstClient);
     await gateway.handleConnection(secondClient);
-    await gateway.handleDisconnect(firstClient);
+    gateway.handleDisconnect(firstClient);
 
     expect(sessionsService.leave).not.toHaveBeenCalled();
-    await gateway.handleDisconnect(secondClient);
-    expect(sessionsService.leave).toHaveBeenCalledTimes(1);
+    gateway.handleDisconnect(secondClient);
+    expect(sessionsService.leave).not.toHaveBeenCalled();
   });
 
   it('disconnects sockets without any participant token', async () => {

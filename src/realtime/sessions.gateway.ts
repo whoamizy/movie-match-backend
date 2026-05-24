@@ -126,29 +126,13 @@ export class SessionsGateway
     return participant;
   }
 
-  async handleDisconnect(client: AuthedSocket): Promise<void> {
+  handleDisconnect(client: AuthedSocket): void {
     const participant = client.data.participant as ParticipantContext | undefined;
     if (!participant || participant.leftAt) {
       return;
     }
 
-    if (!this.unregisterParticipantSocket(client, participant)) {
-      return;
-    }
-
-    const result = await this.sessionsService.leave(
-      participant.sessionId,
-      participant,
-    );
-    this.server.to(participant.sessionId).emit('participant:left', {
-      participantId: participant.id,
-      status: result.status,
-      participantsCount: result.participantsCount,
-    } satisfies ParticipantLeftPayload);
-    client.data.participant = {
-      ...participant,
-      leftAt: new Date(),
-    };
+    this.unregisterParticipantSocket(client, participant);
   }
 
   @SubscribeMessage('preferences:update')
@@ -280,26 +264,25 @@ export class SessionsGateway
   private unregisterParticipantSocket(
     client: AuthedSocket,
     participant: ParticipantContext,
-  ): boolean {
+  ): void {
     if (!client.data.presenceRegistered) {
-      return true;
+      return;
     }
 
     const socketsCount = this.participantSocketCounts.get(participant.id) ?? 0;
     if (socketsCount <= 0) {
       client.data.presenceRegistered = false;
-      return false;
+      return;
     }
 
     if (socketsCount > 1) {
       this.participantSocketCounts.set(participant.id, socketsCount - 1);
       client.data.presenceRegistered = false;
-      return false;
+      return;
     }
 
     this.participantSocketCounts.delete(participant.id);
     client.data.presenceRegistered = false;
-    return true;
   }
 
   private clearParticipantSockets(
