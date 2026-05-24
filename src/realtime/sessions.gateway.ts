@@ -32,6 +32,10 @@ import {
   SESSION_UPDATED_EVENT,
   SessionUpdatedEvent,
 } from '../sessions/events/session-updated.event';
+import {
+  PARTICIPANT_LEFT_EVENT,
+  ParticipantLeftEvent,
+} from '../sessions/events/participant-left.event';
 import { SessionsService } from '../sessions/sessions.service';
 import { CreateSwipeDto } from '../swipes/dto/create-swipe.dto';
 import {
@@ -62,6 +66,11 @@ export class SessionsGateway
   private server: Server;
 
   private readonly participantSocketCounts = new Map<string, number>();
+  private readonly disconnectLeaveTimers = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >();
+  private readonly disconnectLeaveDelayMs = 5_000;
 
   constructor(
     private readonly participantsService: ParticipantsService,
@@ -132,7 +141,9 @@ export class SessionsGateway
       return;
     }
 
-    this.unregisterParticipantSocket(client, participant);
+    if (this.unregisterParticipantSocket(client, participant)) {
+      this.scheduleLeaveAfterDisconnect(participant);
+    }
   }
 
   @SubscribeMessage('preferences:update')
@@ -173,11 +184,6 @@ export class SessionsGateway
       participant,
     );
     this.clearParticipantSockets(client, participant);
-    client.to(participant.sessionId).emit('participant:left', {
-      participantId: participant.id,
-      status: result.status,
-      participantsCount: result.participantsCount,
-    } satisfies ParticipantLeftPayload);
     client.data.participant = {
       ...participant,
       leftAt: new Date(),
@@ -210,6 +216,15 @@ export class SessionsGateway
   @OnEvent(SELECTION_READY_EVENT)
   handleSelectionReady(event: SelectionReadyEvent): void {
     this.server.to(event.sessionId).emit('selection:ready');
+  }
+
+  @OnEvent(PARTICIPANT_LEFT_EVENT)
+  handleParticipantLeft(event: ParticipantLeftEvent): void {
+    this.server.to(event.sessionId).emit('participant:left', {
+      participantId: event.participantId,
+      status: event.status,
+      participantsCount: event.participantsCount,
+    } satisfies ParticipantLeftPayload);
   }
 
   @OnEvent(SESSION_UPDATED_EVENT)
@@ -252,6 +267,8 @@ export class SessionsGateway
     client: AuthedSocket,
     participant: ParticipantContext,
   ): void {
+    this.cancelLeaveAfterDisconnect(participant.id);
+
     if (client.data.presenceRegistered) {
       return;
     }
@@ -264,32 +281,56 @@ export class SessionsGateway
   private unregisterParticipantSocket(
     client: AuthedSocket,
     participant: ParticipantContext,
-  ): void {
+  ): boolean {
     if (!client.data.presenceRegistered) {
-      return;
+      return false;
     }
 
     const socketsCount = this.participantSocketCounts.get(participant.id) ?? 0;
     if (socketsCount <= 0) {
       client.data.presenceRegistered = false;
-      return;
+      return false;
     }
 
     if (socketsCount > 1) {
       this.participantSocketCounts.set(participant.id, socketsCount - 1);
       client.data.presenceRegistered = false;
-      return;
+      return false;
     }
 
     this.participantSocketCounts.delete(participant.id);
     client.data.presenceRegistered = false;
+    return true;
   }
 
   private clearParticipantSockets(
     client: AuthedSocket,
     participant: ParticipantContext,
   ): void {
+    this.cancelLeaveAfterDisconnect(participant.id);
     this.participantSocketCounts.delete(participant.id);
     client.data.presenceRegistered = false;
+  }
+
+  private scheduleLeaveAfterDisconnect(participant: ParticipantContext): void {
+    this.cancelLeaveAfterDisconnect(participant.id);
+    const timer = setTimeout(() => {
+      this.disconnectLeaveTimers.delete(participant.id);
+      void this.sessionsService
+        .leave(participant.sessionId, participant)
+        .catch(() => undefined);
+    }, this.disconnectLeaveDelayMs);
+
+    this.disconnectLeaveTimers.set(participant.id, timer);
+  }
+
+  private cancelLeaveAfterDisconnect(participantId: string): void {
+    const timer = this.disconnectLeaveTimers.get(participantId);
+    if (!timer) {
+      return;
+    }
+
+    clearTimeout(timer);
+    this.disconnectLeaveTimers.delete(participantId);
   }
 }

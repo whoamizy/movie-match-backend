@@ -4,6 +4,7 @@ import { MoviesService } from '../movies/movies.service';
 import { ParticipantsService } from '../participants/participants.service';
 import { PreferencesService } from '../preferences/preferences.service';
 import { ParticipantContext } from '../common/types/participant-context.type';
+import { ParticipantLeftEvent } from '../sessions/events/participant-left.event';
 import { SessionsService } from '../sessions/sessions.service';
 import { SwipesService } from '../swipes/swipes.service';
 import { SessionsGateway } from './sessions.gateway';
@@ -61,6 +62,10 @@ describe('SessionsGateway', () => {
         emit: jest.fn(),
       }),
     } as any;
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   it('authenticates a socket from the participantToken cookie', async () => {
@@ -123,13 +128,12 @@ describe('SessionsGateway', () => {
     expect(client.emit).toHaveBeenCalledWith('session:state', sessionState);
   });
 
-  it('broadcasts the updated participants count when a socket leaves', async () => {
+  it('leaves the session from a socket leave request', async () => {
     sessionsService.leave.mockResolvedValue({
       status: SessionStatus.WAITING,
       participantsCount: 1,
     });
-    const roomEmit = jest.fn();
-    const client = createSocket({ roomEmit });
+    const client = createSocket();
     client.data.participant = {
       ...participant,
       id: 'participant-2',
@@ -147,39 +151,37 @@ describe('SessionsGateway', () => {
       id: 'participant-2',
       isCreator: false,
     });
-    expect(client.to).toHaveBeenCalledWith('session-1');
+    expect(client.data.participant?.leftAt).toBeInstanceOf(Date);
+  });
+
+  it('broadcasts a participant leave domain event', () => {
+    const roomEmit = jest.fn();
+    gateway['server'] = {
+      to: jest.fn().mockReturnValue({ emit: roomEmit }),
+    } as any;
+
+    gateway.handleParticipantLeft(
+      new ParticipantLeftEvent(
+        'session-1',
+        'participant-2',
+        SessionStatus.WAITING,
+        1,
+      ),
+    );
+
     expect(roomEmit).toHaveBeenCalledWith('participant:left', {
       participantId: 'participant-2',
       status: SessionStatus.WAITING,
       participantsCount: 1,
     });
-    expect(client.data.participant?.leftAt).toBeInstanceOf(Date);
   });
 
-  it('does not leave a session when a socket disconnects', () => {
-    const roomEmit = jest.fn();
-    const serverTo = jest.fn().mockReturnValue({
-      emit: roomEmit,
+  it('leaves after the last socket stays disconnected past the grace period', async () => {
+    jest.useFakeTimers();
+    sessionsService.leave.mockResolvedValue({
+      status: SessionStatus.WAITING,
+      participantsCount: 1,
     });
-    gateway['server'] = {
-      to: serverTo,
-    } as any;
-    const client = createSocket();
-    client.data.participant = {
-      ...participant,
-      id: 'participant-2',
-      isCreator: false,
-    };
-
-    gateway.handleDisconnect(client);
-
-    expect(sessionsService.leave).not.toHaveBeenCalled();
-    expect(serverTo).not.toHaveBeenCalled();
-    expect(roomEmit).not.toHaveBeenCalled();
-    expect(client.data.participant?.leftAt).toBeNull();
-  });
-
-  it('does not mark a participant left when all sockets disconnect', async () => {
     participantsService.validateToken.mockResolvedValue(participant);
     sessionsService.rejoin.mockResolvedValue(participant);
     sessionsService.getState.mockResolvedValue(sessionState);
@@ -192,6 +194,26 @@ describe('SessionsGateway', () => {
 
     expect(sessionsService.leave).not.toHaveBeenCalled();
     gateway.handleDisconnect(secondClient);
+    await jest.advanceTimersByTimeAsync(4_999);
+    expect(sessionsService.leave).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(sessionsService.leave).toHaveBeenCalledWith('session-1', participant);
+  });
+
+  it('cancels pending leave when a participant reconnects', async () => {
+    jest.useFakeTimers();
+    participantsService.validateToken.mockResolvedValue(participant);
+    sessionsService.rejoin.mockResolvedValue(participant);
+    sessionsService.getState.mockResolvedValue(sessionState);
+    const disconnectedClient = createSocket({ cookie: 'participantToken=token' });
+    const reconnectedClient = createSocket({ cookie: 'participantToken=token' });
+
+    await gateway.handleConnection(disconnectedClient);
+    gateway.handleDisconnect(disconnectedClient);
+    await jest.advanceTimersByTimeAsync(2_000);
+    await gateway.handleConnection(reconnectedClient);
+    await jest.advanceTimersByTimeAsync(5_000);
+
     expect(sessionsService.leave).not.toHaveBeenCalled();
   });
 

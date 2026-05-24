@@ -24,6 +24,10 @@ import {
   SessionResponse,
 } from './dto/session-response.dto';
 import {
+  PARTICIPANT_LEFT_EVENT,
+  ParticipantLeftEvent,
+} from './events/participant-left.event';
+import {
   SESSION_UPDATED_EVENT,
   SessionUpdatedEvent,
 } from './events/session-updated.event';
@@ -367,7 +371,8 @@ export class SessionsService implements OnModuleDestroy {
       throw new NotFoundException('Participant not found');
     }
 
-    if (!storedParticipant.leftAt) {
+    const participantLeftNow = !storedParticipant.leftAt;
+    if (participantLeftNow) {
       await this.participantsRepository.markLeft(participant.id);
     }
 
@@ -387,6 +392,18 @@ export class SessionsService implements OnModuleDestroy {
       this.scheduleCloseIfEmpty(sessionId);
     } else {
       this.cancelPendingClose(sessionId);
+    }
+
+    if (participantLeftNow) {
+      this.eventEmitter.emit(
+        PARTICIPANT_LEFT_EVENT,
+        new ParticipantLeftEvent(
+          sessionId,
+          participant.id,
+          nextStatus,
+          activeParticipantsCount,
+        ),
+      );
     }
 
     return { status: nextStatus, participantsCount: activeParticipantsCount };

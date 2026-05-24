@@ -5,6 +5,10 @@ import { SessionStatus } from '@prisma/client';
 import { ParticipantsRepository } from '../participants/participants.repository';
 import { ParticipantsService } from '../participants/participants.service';
 import { SelectionStage } from './dto/selection-state-response.dto';
+import {
+  PARTICIPANT_LEFT_EVENT,
+  ParticipantLeftEvent,
+} from './events/participant-left.event';
 import { SelectionStateRepository } from './selection-state.repository';
 import { SessionsRepository } from './sessions.repository';
 import { SessionsService } from './sessions.service';
@@ -629,6 +633,15 @@ describe('SessionsService', () => {
     expect(sessionsRepository.updateStatus.mock.calls[0]).toEqual([
       'session-1',
       SessionStatus.WAITING,
+    ]);
+    expect(eventEmitter.emit.mock.calls).toContainEqual([
+      PARTICIPANT_LEFT_EVENT,
+      new ParticipantLeftEvent(
+        'session-1',
+        'participant-2',
+        SessionStatus.WAITING,
+        1,
+      ),
     ]);
   });
 
