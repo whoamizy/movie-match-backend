@@ -7,10 +7,12 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 export function buildParticipantTokenCookieOptions(
   nodeEnv?: string,
 ): CookieOptions {
+  const isProduction = nodeEnv === 'production';
+
   return {
     httpOnly: true,
-    sameSite: 'lax',
-    secure: nodeEnv === 'production',
+    sameSite: isProduction ? 'none' : 'lax',
+    secure: isProduction,
     path: '/',
     maxAge: THIRTY_DAYS_MS,
   };
