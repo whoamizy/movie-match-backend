@@ -32,6 +32,7 @@ services:
       API_PREFIX: ${API_PREFIX:-api/v1}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:3000}
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/movie_match?schema=public
+      DIRECT_URL: postgresql://postgres:postgres@postgres:5432/movie_match?schema=public
       TMDB_API_BASE_URL: ${TMDB_API_BASE_URL:-https://api.themoviedb.org}
       TMDB_ACCESS_TOKEN: ${TMDB_ACCESS_TOKEN:-}
       TMDB_LANGUAGE: ${TMDB_LANGUAGE:-ru-RU}

@@ -15,6 +15,7 @@
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
+    "prisma:migrate:deploy": "prisma migrate deploy",
     "prisma:push": "prisma db push",
     "prisma:studio": "prisma studio",
     "prisma:cleanup-non-russian-movies": "prisma db execute --schema prisma/schema.prisma --file prisma/cleanup-non-russian-movies.sql",
@@ -35,6 +36,7 @@
     "class-validator": "^0.14.3",
     "joi": "^18.0.2",
     "reflect-metadata": "^0.2.2",
+    "prisma": "^6.19.0",
     "rxjs": "^7.8.2",
     "socket.io": "^4.8.1"
   },
@@ -51,7 +53,6 @@
     "globals": "^16.5.0",
     "jest": "^30.2.0",
     "prettier": "^3.6.2",
-    "prisma": "^6.19.0",
     "source-map-support": "^0.5.21",
     "supertest": "^7.1.4",
     "ts-jest": "^29.4.5",
