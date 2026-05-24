@@ -5,6 +5,7 @@ import { appConfig } from './config/app.config';
 import { tmdbConfig } from './config/tmdb.config';
 import { validationSchema } from './config/validation.schema';
 import { JsonLoggerService } from './common/logging/json-logger.service';
+import { HealthModule } from './health/health.module';
 import { MatchesModule } from './matches/matches.module';
 import { MoviesModule } from './movies/movies.module';
 import { ParticipantsModule } from './participants/participants.module';
@@ -27,6 +28,7 @@ import { SwipesModule } from './swipes/swipes.module';
     }),
     EventEmitterModule.forRoot(),
     PrismaModule,
+    HealthModule,
     ParticipantsModule,
     SessionsModule,
     PreferencesModule,
