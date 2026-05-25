@@ -539,6 +539,53 @@ describe('MoviesService', () => {
     });
   });
 
+  it('proxies an allowed TMDB poster stored for a movie', async () => {
+    const { service, moviesRepository, tmdbClient } = createService();
+    moviesRepository.findById.mockResolvedValue(
+      createMovie({
+        posterUrl: 'https://image.tmdb.org/t/p/w500/poster.jpg',
+      }),
+    );
+    tmdbClient.getPoster.mockResolvedValue({
+      bytes: new Uint8Array([1, 2, 3]),
+      contentType: 'image/jpeg',
+    });
+
+    await expect(service.getPoster('movie-1')).resolves.toEqual({
+      bytes: new Uint8Array([1, 2, 3]),
+      contentType: 'image/jpeg',
+    });
+    expect(tmdbClient.getPoster.mock.calls[0]).toEqual([
+      new URL('https://image.tmdb.org/t/p/w500/poster.jpg'),
+    ]);
+  });
+
+  it('rejects poster URLs outside the expected TMDB image path', async () => {
+    const { service, moviesRepository, tmdbClient } = createService();
+    moviesRepository.findById.mockResolvedValue(
+      createMovie({ posterUrl: 'https://example.com/poster.jpg' }),
+    );
+
+    await expect(service.getPoster('movie-1')).rejects.toThrow(
+      'Movie poster not found',
+    );
+    expect(tmdbClient.getPoster.mock.calls).toHaveLength(0);
+  });
+
+  it('returns not found when TMDB cannot provide the poster image', async () => {
+    const { service, moviesRepository, tmdbClient } = createService();
+    moviesRepository.findById.mockResolvedValue(
+      createMovie({
+        posterUrl: 'https://image.tmdb.org/t/p/w500/missing.jpg',
+      }),
+    );
+    tmdbClient.getPoster.mockResolvedValue(null);
+
+    await expect(service.getPoster('movie-1')).rejects.toThrow(
+      'Movie poster not found',
+    );
+  });
+
   it('caches movie genres between requests', async () => {
     const { service, tmdbClient } = createService();
     tmdbClient.getGenres.mockResolvedValue([{ id: 18, name: 'драма' }]);
@@ -646,6 +693,7 @@ function createService(
       totalPages: 0,
       movies: [],
     }),
+    getPoster: jest.fn(),
   } as unknown as jest.Mocked<TmdbClient>;
   const sessionsService = {
     ensureSelectionReady: options.ensureSelectionReady ?? jest.fn(),

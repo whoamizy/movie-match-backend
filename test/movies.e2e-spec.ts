@@ -1,6 +1,7 @@
 import {
   ExecutionContext,
   INestApplication,
+  NotFoundException,
   ValidationPipe,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -24,6 +25,16 @@ describe('movies REST contract', () => {
               genres: [{ id: 18, name: 'драма' }],
             }),
             getNextMovie: jest.fn().mockResolvedValue({ movie: null }),
+            getPoster: jest.fn().mockImplementation((movieId: string) => {
+              if (movieId === 'movie-with-poster') {
+                return Promise.resolve({
+                  bytes: new Uint8Array([1, 2, 3]),
+                  contentType: 'image/jpeg',
+                });
+              }
+
+              throw new NotFoundException('Movie poster not found');
+            }),
           },
         },
       ],
@@ -79,5 +90,23 @@ describe('movies REST contract', () => {
       .expect(({ body }) => {
         expect(body).toEqual({ movie: null });
       });
+  });
+
+  it('returns a proxied poster without a participant token', async () => {
+    const httpServer = app.getHttpServer() as Server;
+
+    await request(httpServer)
+      .get('/api/v1/movies/movie-with-poster/poster')
+      .expect('Content-Type', /image\/jpeg/)
+      .expect('Cache-Control', 'public, max-age=86400')
+      .expect(200);
+  });
+
+  it('returns not found for an unavailable poster', async () => {
+    const httpServer = app.getHttpServer() as Server;
+
+    await request(httpServer)
+      .get('/api/v1/movies/movie-without-poster/poster')
+      .expect(404);
   });
 });

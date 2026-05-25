@@ -142,4 +142,35 @@ describe('TmdbClient', () => {
 
     await expect(client.getGenres()).resolves.toEqual([]);
   });
+
+  it('returns poster bytes and content type for image responses', async () => {
+    const bytes = new Uint8Array([1, 2, 3]);
+    const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response(bytes, {
+        headers: { 'content-type': 'image/jpeg' },
+      }),
+    );
+    const client = new TmdbClient(config);
+    const url = new URL('https://image.tmdb.org/t/p/w500/poster.jpg');
+
+    await expect(client.getPoster(url)).resolves.toEqual({
+      bytes,
+      contentType: 'image/jpeg',
+    });
+    expect(fetchMock).toHaveBeenCalledWith(url);
+  });
+
+  it('returns null when poster upstream does not return an image', async () => {
+    jest.spyOn(global, 'fetch').mockResolvedValue(
+      new Response('not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain' },
+      }),
+    );
+    const client = new TmdbClient(config);
+
+    await expect(
+      client.getPoster(new URL('https://image.tmdb.org/t/p/w500/missing.jpg')),
+    ).resolves.toBeNull();
+  });
 });

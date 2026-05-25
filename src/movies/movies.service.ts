@@ -6,7 +6,12 @@ import { PreferencesRepository } from '../preferences/preferences.repository';
 import { SessionsService } from '../sessions/sessions.service';
 import { MoviesRepository } from './movies.repository';
 import { hasRussianTitle } from './movie-title.util';
-import { TmdbClient, TmdbGenre, TmdbMovie } from './tmdb.client';
+import {
+  TmdbClient,
+  TmdbGenre,
+  TmdbMovie,
+  TmdbPosterResponse,
+} from './tmdb.client';
 
 export interface MovieGenre {
   id: number;
@@ -124,6 +129,21 @@ export class MoviesService {
     } finally {
       this.genresRequest = undefined;
     }
+  }
+
+  async getPoster(movieId: string): Promise<TmdbPosterResponse> {
+    const movie = await this.moviesRepository.findById(movieId);
+    const posterUrl = this.getAllowedPosterUrl(movie?.posterUrl);
+    if (!posterUrl) {
+      throw new NotFoundException('Movie poster not found');
+    }
+
+    const poster = await this.tmdbClient.getPoster(posterUrl);
+    if (!poster) {
+      throw new NotFoundException('Movie poster not found');
+    }
+
+    return poster;
   }
 
   private async fetchGenres(): Promise<MovieGenresResponse> {
@@ -257,6 +277,27 @@ export class MoviesService {
         : [],
       payload: movie as unknown as Prisma.InputJsonObject,
     };
+  }
+
+  private getAllowedPosterUrl(posterUrl: string | null | undefined): URL | null {
+    if (!posterUrl) {
+      return null;
+    }
+
+    try {
+      const url = new URL(posterUrl);
+      const isAllowed =
+        url.origin === 'https://image.tmdb.org' &&
+        url.pathname.startsWith('/t/p/w500/') &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash;
+
+      return isAllowed ? url : null;
+    } catch {
+      return null;
+    }
   }
 
   private async getGenreNameById(): Promise<Map<number, string>> {

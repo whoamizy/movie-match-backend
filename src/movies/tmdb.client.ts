@@ -31,6 +31,11 @@ export interface TmdbDiscoverMoviesResponse {
   movies: TmdbMovie[];
 }
 
+export interface TmdbPosterResponse {
+  contentType: string;
+  bytes: Uint8Array;
+}
+
 @Injectable()
 export class TmdbClient {
   private readonly logger = new Logger(TmdbClient.name);
@@ -151,6 +156,26 @@ export class TmdbClient {
       page: payload.page ?? page,
       totalPages: payload.total_pages ?? 0,
       movies: Array.isArray(payload.results) ? payload.results : [],
+    };
+  }
+
+  async getPoster(url: URL): Promise<TmdbPosterResponse | null> {
+    const response = await fetch(url);
+    const contentType = response.headers.get('content-type') ?? '';
+
+    if (!response.ok || !contentType.toLowerCase().startsWith('image/')) {
+      this.logger.warn({
+        message: 'TMDB poster request failed',
+        status: response.status,
+        contentType,
+        url: url.toString(),
+      });
+      return null;
+    }
+
+    return {
+      contentType,
+      bytes: new Uint8Array(await response.arrayBuffer()),
     };
   }
 }
