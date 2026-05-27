@@ -1,11 +1,57 @@
 # Movie Match Backend
 
-NestJS backend for the Movie Match MVP, with Socket.io realtime sessions,
-Prisma, PostgreSQL, and TMDB integration.
+Серверная часть MVP-приложения Movie Match: два анонимных участника заходят в общую
+комнату, задают предпочтения, оценивают фильмы и получают первый фильм,
+который понравился обоим.
 
-## Local Development
+Стек:
 
-Copy `.env.example` to `.env`, then run:
+- NestJS
+- Socket.io
+- Prisma
+- PostgreSQL
+- TMDB API
+
+## База данных
+
+- `DATABASE_URL` используется приложением для подключения к базе данных.
+- `DIRECT_URL` используется Prisma для применения миграций в рабочем окружении.
+
+Контейнер рабочего окружения перед запуском API выполняет:
+
+```bash
+npm run prisma:migrate:deploy
+npm run start:prod
+```
+
+## Переменные окружения
+
+Создайте локальный файл `.env` на основе `.env.example`:
+
+```bash
+cp .env.example .env
+```
+
+Основные переменные:
+
+```env
+NODE_ENV=development
+PORT=4000
+API_PREFIX=api/v1
+FRONTEND_ORIGIN=http://localhost:3000
+DATABASE_URL=postgresql://postgres:postgres@localhost:5432/movie_match?schema=public
+DIRECT_URL=postgresql://postgres:postgres@localhost:5432/movie_match?schema=public
+TMDB_API_BASE_URL=https://api.themoviedb.org
+TMDB_ACCESS_TOKEN=<tmdb-token>
+TMDB_LANGUAGE=ru-RU
+```
+
+Для получения жанров и фильмов из TMDB нужен `TMDB_ACCESS_TOKEN`. Без токена
+приложение запускается, но запросы фильмов и жанров не вернут данные.
+
+## Локальный запуск через Docker Compose
+
+Самый простой способ запуска серверной части и PostgreSQL:
 
 ```bash
 npm install
@@ -13,54 +59,101 @@ npm run prisma:generate
 npm run docker:up
 ```
 
-The API is served at `http://localhost:4000/api/v1` by default.
+Docker Compose запускает:
 
-## Health Endpoints
+- PostgreSQL на `localhost:5432`;
+- API на `http://localhost:4000/api/v1` при стандартном `PORT=4000`.
 
-- `GET /api/v1/health/live` confirms that the API process is running.
-- `GET /api/v1/health/ready` confirms that PostgreSQL is reachable.
+Полезные команды:
 
-## Deploy To Koyeb + Neon After Merge
-
-The production container applies committed Prisma migrations before starting
-the API. Create a new empty Neon database for the initial deployment.
-
-1. In Neon, obtain both connection strings with `sslmode=require`:
-   - A pooled URL for runtime API traffic: `DATABASE_URL`.
-   - A direct URL for Prisma migrations: `DIRECT_URL`.
-2. In Koyeb, create a public Web Service from the GitHub repository `master`
-   branch and choose the repository `Dockerfile` builder.
-3. Configure the Koyeb environment variables and secrets:
-
-```env
-NODE_ENV=production
-API_PREFIX=api/v1
-FRONTEND_ORIGIN=http://localhost:3000
-DATABASE_URL=<neon-pooled-url>
-DIRECT_URL=<neon-direct-url>
-TMDB_API_BASE_URL=https://api.themoviedb.org
-TMDB_ACCESS_TOKEN=<tmdb-token>
-TMDB_LANGUAGE=ru-RU
+```bash
+npm run docker:logs
+npm run docker:down
 ```
 
-Koyeb supplies `PORT` automatically for its Web Service. Until a public
-frontend exists, `FRONTEND_ORIGIN` may remain the local development origin.
-After the frontend is deployed, replace it with that exact origin and
-redeploy the backend.
+## Локальный запуск серверной части без Docker
 
-4. Configure an HTTP health check in Koyeb:
+Для этого способа PostgreSQL должен быть уже запущен и доступен по
+`DATABASE_URL` из `.env`.
+
+```bash
+npm install
+npm run prisma:generate
+npm run prisma:migrate
+npm run start:dev
+```
+
+По умолчанию API доступен по адресу:
 
 ```text
-GET /api/v1/health/live
+http://localhost:4000/api/v1
 ```
 
-5. After the deployment becomes healthy, verify:
+## Проверка состояния
 
-```text
-GET /api/v1/health/ready
-GET /api/v1/movies/genres
+- `GET /api/v1/health/live` проверяет, что API-процесс работает.
+- `GET /api/v1/health/ready` проверяет соединение с PostgreSQL.
+
+## Как подбираются фильмы
+
+### Начало выбора
+
+1. Один участник создаёт комнату, второй присоединяется по коду приглашения.
+2. Каждый участник сохраняет свои фильтры.
+3. Когда в комнате два активных участника и у обоих заданы фильтры,
+   начинается этап выбора фильмов.
+
+Актуальные фильтры участника:
+
+```json
+{
+  "genreIds": [18, 35],
+  "excludedGenreIds": [27],
+  "minRating": 7,
+  "releaseYearFrom": 1990
+}
 ```
 
-For later database schema changes, commit new migrations generated during
-development. Koyeb will run `npm run prisma:migrate:deploy` at container
-startup before starting the API.
+- `genreIds` — желаемые жанры.
+- `excludedGenreIds` — нежелательные жанры.
+- `minRating` — желаемый минимальный рейтинг фильма.
+- `releaseYearFrom` — минимальный желаемый год выпуска.
+
+### Формирование колоды комнаты
+
+Для комнаты создаётся общая ранжированная колода размером до 300 фильмов:
+
+1. Сначала сервис берёт кандидатов из PostgreSQL-кэша фильмов.
+2. Если кандидатов недостаточно, сервис догружает фильмы из TMDB и сохраняет
+   их в кэш.
+3. В колоду допускаются только фильмы с русским названием.
+4. Фильм исключается, если все его жанры входят в исключённые жанры
+   участников.
+5. Если участники задали минимальный год выпуска, фильм без года, с годом
+   позднее текущего или не подходящий ни одному заданному нижнему порогу
+   исключается.
+
+Оба участника получают фильмы из одной колоды в одинаковом порядке, при этом
+уже оценённый конкретным участником фильм ему повторно не выдаётся.
+
+### Ранжирование
+
+Каждый кандидат получает случайный стартовый балл от `0` до `9`, после чего
+баллы начисляются отдельно по предпочтениям каждого участника:
+
+| Условие | Изменение балла |
+| --- | ---: |
+| Фильм содержит хотя бы один желаемый жанр участника | `+30` |
+| Рейтинг фильма не ниже `minRating` участника | `+15` |
+| Год фильма не ниже `releaseYearFrom` участника и не позже текущего года | `+10` |
+| Фильм содержит хотя бы один исключённый жанр любого участника | `-20` |
+
+Фильмы сортируются по суммарному баллу. При одинаковом балле выше оказывается
+фильм с более высоким рейтингом.
+
+### Определение совпадения
+
+Участники независимо ставят фильмам `LIKE` или `DISLIKE`. Как только один и
+тот же фильм впервые получает `LIKE` от обоих участников, он сохраняется как
+финальный фильм комнаты. Комната переходит в завершённое состояние, дальнейший
+поиск прекращается.
